@@ -93,9 +93,24 @@ function sanitizeRebuttal(rebuttal: string): string {
   return rebuttal.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+/** Why the final (tmux) delivery attempt failed, as a closed set so the JSON field stays bounded. */
+export type DeliveryFailureReason = 'tmux_not_found' | 'session_not_found' | 'tmux_error';
+
+/**
+ * Classify a tmux send-keys failure without copying any of its text: a
+ * missing binary, a session or server that no longer exists, or anything else.
+ */
+export function classifyTmuxFailure(err: unknown): DeliveryFailureReason {
+  const e = err as { code?: unknown; stderr?: unknown } | null;
+  if (e?.code === 'ENOENT') return 'tmux_not_found';
+  const stderr = String(e?.stderr ?? '');
+  if (/can't find (session|window|pane)|no server running|session not found/i.test(stderr)) return 'session_not_found';
+  return 'tmux_error';
+}
+
 /** One bounded JSON line per delivery event: enum/validated fields only, never rebuttal or session content. */
-function logDeliveryJson(session: string, delivery: 'pluk' | 'tmux' | 'failed'): void {
-  logEvent('rebuttal_delivery', { session, delivery });
+function logDeliveryJson(session: string, delivery: 'pluk' | 'tmux' | 'failed', reason?: DeliveryFailureReason): void {
+  logEvent('rebuttal_delivery', reason ? { session, delivery, reason } : { session, delivery });
 }
 
 function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, json = false, quiet = false): boolean {
@@ -133,7 +148,7 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
     } catch (err2) {
       const errMsg2 = err2 instanceof Error ? err2.message : String(err2);
       if (json) {
-        logDeliveryJson(session, 'failed');
+        logDeliveryJson(session, 'failed', classifyTmuxFailure(err2));
       } else {
         console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: FAILED both methods: ${sanitizeForTerminal(errMsg2).slice(0, 200)}`);
       }

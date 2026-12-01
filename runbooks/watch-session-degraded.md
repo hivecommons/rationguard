@@ -38,7 +38,10 @@ that falls back to tmux is always logged to stderr, and
 `rebuttal_delivery` and `delivery` is `pluk`, `tmux` or `failed`: a rising
 `tmux` count means `pluk-send` is failing but the fallback still delivers,
 while any `failed` means a rebuttal was lost (`grep rebuttal_delivery` in
-logs, then see "Delivery failing").
+logs, then see "Delivery failing"). A `failed` line also carries a bounded
+`reason`: `tmux_not_found` (tmux is not installed or not on `PATH`),
+`session_not_found` (the tmux session or server is gone), or `tmux_error`
+(anything else; rerun with `--verbose` for the underlying message).
 
 ## Diagnose
 

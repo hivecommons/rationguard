@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Watcher, createWatcher, resolvePlukSendBin, emptyWatcherStats, type WatcherDetection, type WatcherOptions } from './watcher.js';
+import { Watcher, createWatcher, resolvePlukSendBin, emptyWatcherStats, classifyTmuxFailure, type WatcherDetection, type WatcherOptions } from './watcher.js';
 import type { PlukEvent, Subscriber } from '@hivecommons/pluk';
 
 // The Watcher reads user excuses from $HOME/.rationguard and project excuses
@@ -941,7 +941,28 @@ describe('rebuttal delivery logging without --verbose', () => {
     const parsed = logs.map(l => JSON.parse(l) as Record<string, unknown>);
     assert.strictEqual(parsed.length, 1);
     assert.strictEqual(parsed[0]['delivery'], 'failed');
+    assert.deepStrictEqual(Object.keys(parsed[0]).sort(), ['delivery', 'event', 'reason', 'session', 'timestamp']);
+    assert.strictEqual(parsed[0]['reason'], 'tmux_not_found');
   });
+
+  for (const [stderrText, reason] of [
+    ["can't find session: test-session", 'session_not_found'],
+    ['no server running on /tmp/tmux-1000/default', 'session_not_found'],
+    ['\\033]0;pwned\\007 something else broke', 'tmux_error'],
+  ] as const) {
+    it(`emits reason=${reason} without copying tmux stderr (${stderrText.slice(0, 20)})`, () => {
+      const failBinDir = fs.mkdtempSync(path.join(sandbox, 'tmux-reason-'));
+      const failTmux = path.join(failBinDir, 'tmux');
+      fs.writeFileSync(failTmux, `#!/bin/sh\nprintf '%b\\n' "${stderrText}" >&2\nexit 1\n`);
+      fs.chmodSync(failTmux, 0o755);
+      const logs = runWithLogs({ logFormat: 'json' }, failBinDir);
+      const parsed = logs.map(l => JSON.parse(l) as Record<string, unknown>);
+      assert.strictEqual(parsed.length, 1);
+      assert.strictEqual(parsed[0]['delivery'], 'failed');
+      assert.strictEqual(parsed[0]['reason'], reason);
+      assert.ok(!logs[0].includes('pwned') && !logs[0].includes('server running'), 'stderr text must not leak into the event');
+    });
+  }
 
   it('emits delivery=pluk in json log format when pluk-send succeeds', () => {
     process.env['PATH'] = `${binDir}:${savedPath}`;
@@ -959,6 +980,20 @@ describe('rebuttal delivery logging without --verbose', () => {
       console.error = originalError;
     }
     assert.strictEqual((JSON.parse(logs[0]) as Record<string, unknown>)['delivery'], 'pluk');
+  });
+});
+
+describe('classifyTmuxFailure', () => {
+  it('maps a spawn ENOENT to tmux_not_found', () => {
+    assert.strictEqual(classifyTmuxFailure(Object.assign(new Error('spawn tmux ENOENT'), { code: 'ENOENT' })), 'tmux_not_found');
+  });
+  it('reads a Buffer stderr', () => {
+    assert.strictEqual(classifyTmuxFailure({ stderr: Buffer.from("can't find pane: %3") }), 'session_not_found');
+  });
+  it('falls back to tmux_error for null, non-objects and unknown errors', () => {
+    assert.strictEqual(classifyTmuxFailure(null), 'tmux_error');
+    assert.strictEqual(classifyTmuxFailure('boom'), 'tmux_error');
+    assert.strictEqual(classifyTmuxFailure(new Error('exit 1')), 'tmux_error');
   });
 });
 
