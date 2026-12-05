@@ -14,6 +14,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- `watch --log-format=json` now reports `reason: "session_not_found"`, not `tmux_error`, when the tmux fallback fails because the server socket does not exist (`error connecting to <socket> (No such file or directory)`); other connection errors such as permission denied stay `tmux_error` (#547).
 - JSON terminal output now escapes Unicode bidi embedding, override and isolate controls without changing the parsed data, preventing visual reordering of output (#533).
 - `rationguard add` now exits 1 with `Provide excuse text as an argument or --excuse="<text>", not both.` when positional text is combined with `--excuse`, instead of silently dropping the flag and using only the positional text (#531), matching the pattern in `rationguard check` (#527).
 - `rationguard check` (and the shorthand form) now exits 1 with `Provide text or --file=<path>, not both.` when positional text is combined with `--file`, instead of silently dropping the text and checking only the file (#526). Because the CLI cannot tell a mistyped command from shorthand text, a lone unknown word combined with `--file` (for example, `rationguard chekc --file=x`) is now also a usage error rather than an implicit check of the file.
