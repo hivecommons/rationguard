@@ -990,6 +990,14 @@ describe('classifyTmuxFailure', () => {
   it('reads a Buffer stderr', () => {
     assert.strictEqual(classifyTmuxFailure({ stderr: Buffer.from("can't find pane: %3") }), 'session_not_found');
   });
+  it('maps a missing server socket to session_not_found', () => {
+    const stderr = 'error connecting to /tmp/tmux-1000/default (No such file or directory)\n';
+    assert.strictEqual(classifyTmuxFailure({ stderr: Buffer.from(stderr) }), 'session_not_found');
+  });
+  it('keeps other socket connection errors as tmux_error', () => {
+    const stderr = 'error connecting to /tmp/tmux-1000/default (Permission denied)\n';
+    assert.strictEqual(classifyTmuxFailure({ stderr: Buffer.from(stderr) }), 'tmux_error');
+  });
   it('falls back to tmux_error for null, non-objects and unknown errors', () => {
     assert.strictEqual(classifyTmuxFailure(null), 'tmux_error');
     assert.strictEqual(classifyTmuxFailure('boom'), 'tmux_error');

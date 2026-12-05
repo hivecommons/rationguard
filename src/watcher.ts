@@ -104,7 +104,7 @@ export function classifyTmuxFailure(err: unknown): DeliveryFailureReason {
   const e = err as { code?: unknown; stderr?: unknown } | null;
   if (e?.code === 'ENOENT') return 'tmux_not_found';
   const stderr = String(e?.stderr ?? '');
-  if (/can't find (session|window|pane)|no server running|session not found/i.test(stderr)) return 'session_not_found';
+  if (/can't find (session|window|pane)|no server running|session not found|error connecting to .+ \(No such file or directory\)/i.test(stderr)) return 'session_not_found';
   return 'tmux_error';
 }
 
