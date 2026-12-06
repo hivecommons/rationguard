@@ -9,8 +9,12 @@ on:
         type: string
   issues:
     types: [labeled]
-  # No PR trigger: GitHub restricts pull_request_target by default, and moving
-  # to pull_request needs a change in the reusable workflow first (see #550).
+  # Kept on pull_request_target: the reusable workflow's PR job only runs for
+  # that event, and the base-branch definition is what must run for a Bot PR.
+  # GitHub blocks it by default in public repos, so this needs the repository
+  # Actions policy "Allow pull_request_target for PR automation workflows".
+  pull_request_target:
+    types: [opened]
 
 permissions:
   contents: read
