@@ -9,8 +9,8 @@ on:
         type: string
   issues:
     types: [labeled]
-  pull_request_target:
-    types: [opened]
+  # No PR trigger: GitHub restricts pull_request_target by default, and moving
+  # to pull_request needs a change in the reusable workflow first (see #550).
 
 permissions:
   contents: read
