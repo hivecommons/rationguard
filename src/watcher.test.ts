@@ -84,6 +84,21 @@ function internals(w: Watcher): WatcherInternals {
   return w as unknown as WatcherInternals;
 }
 
+const SUPPRESSED_BREAKDOWN = [
+  'rebuttalSuppressedQuietPeriod',
+  'rebuttalSuppressedCooldown',
+  'rebuttalSuppressedDuplicate',
+  'rebuttalSuppressedLowConfidence',
+  'rebuttalSuppressedProjectLocal',
+] as const;
+
+/** Asserts the total and that exactly one skip-path counter carries it (#556). */
+function assertSuppressedOnly(w: Watcher, key: typeof SUPPRESSED_BREAKDOWN[number], n: number): void {
+  const s = w.stats();
+  assert.strictEqual(s.rebuttalSuppressed, n);
+  for (const k of SUPPRESSED_BREAKDOWN) assert.strictEqual(s[k], k === key ? n : 0, `${k} in ${JSON.stringify(s)}`);
+}
+
 function rawOutput(session: string, line: string): PlukEvent {
   return {
     v: 1,
@@ -454,7 +469,7 @@ describe('rebuttal sending', () => {
     assert.ok(detections[0].result.matches[0].confidence < 0.7);
     assert.strictEqual(detections[0].sentRebuttals, undefined);
     assert.strictEqual(fs.existsSync(argsFile), false, 'pluk-send must not be invoked for a low-confidence match');
-    assert.strictEqual(watcher.stats().rebuttalSuppressed, 1);
+    assertSuppressedOnly(watcher, 'rebuttalSuppressedLowConfidence', 1);
   });
 
   // Keyword confidence is 0.3 + 0.15 per hit (checker.ts), so the 0.7 send
@@ -485,7 +500,7 @@ describe('rebuttal sending', () => {
     assert.strictEqual(detections[0].result.matches[0].confidence, 0.6);
     assert.strictEqual(detections[0].sentRebuttals, undefined);
     assert.strictEqual(fs.existsSync(argsFile), false, 'pluk-send must not be invoked at 60% confidence');
-    assert.strictEqual(watcher.stats().rebuttalSuppressed, 1);
+    assertSuppressedOnly(watcher, 'rebuttalSuppressedLowConfidence', 1);
     assert.strictEqual(watcher.stats().rebuttalSent, 0);
     const skipLine = logs.find(l => l.includes('low confidence 60%'));
     assert.ok(skipLine, `expected low-confidence skip log, got: ${logs.join(' | ')}`);
@@ -531,7 +546,7 @@ describe('rebuttal sending', () => {
     assert.ok(detections[0].sentRebuttals);
     assert.strictEqual(detections[0].sentRebuttals.length, 1);
     assert.strictEqual(watcher.stats().rebuttalSent, 1);
-    assert.strictEqual(watcher.stats().rebuttalSuppressed, 1);
+    assertSuppressedOnly(watcher, 'rebuttalSuppressedDuplicate', 1);
 
     // The deduplicated excuse still enters its cooldown: once the quiet
     // period is over it must not be the one to re-send the same text.
@@ -607,7 +622,7 @@ describe('rebuttal sending', () => {
     // Counted like every other unsent match, so --diagnostics never shows
     // matchCount > 0 with rebuttalSent and rebuttalSuppressed both 0 (#373).
     assert.strictEqual(watcher.stats().matchCount, 1);
-    assert.strictEqual(watcher.stats().rebuttalSuppressed, 1);
+    assertSuppressedOnly(watcher, 'rebuttalSuppressedProjectLocal', 1);
   });
 
   it('reports no sent rebuttals when both pluk-send and tmux are unavailable', () => {
@@ -1127,6 +1142,7 @@ describe('flush gating and rebuttal timing boundaries', () => {
     assert.strictEqual(detections.length, 0);
     assert.strictEqual(watcher.stats().matchCount, 0);
     assert.ok(watcher.stats().rebuttalSuppressed > 0, 'suppressed matches are counted up, not down');
+    assertSuppressedOnly(watcher, 'rebuttalSuppressedQuietPeriod', watcher.stats().rebuttalSuppressed);
     watcher.stop();
   });
 
@@ -1162,7 +1178,7 @@ describe('flush gating and rebuttal timing boundaries', () => {
     w.handleEvent(rawOutput('test-session', 'no work found'));
     w.handleEvent(stateChange('test-session', 'working', 'idle'));
     assert.strictEqual(watcher.stats().rebuttalFailed, 1, 'still inside the cooldown');
-    assert.strictEqual(watcher.stats().rebuttalSuppressed, 1);
+    assertSuppressedOnly(watcher, 'rebuttalSuppressedCooldown', 1);
 
     mock.timers.tick(1);
     w.handleEvent(rawOutput('test-session', 'no work found'));

@@ -1604,7 +1604,7 @@ describe('watch (live subscribe)', () => {
     const periodic = diagLines().find(p => p['final'] === false && (p['matchCount'] as number) >= 1);
     assert.ok(periodic, `no periodic diagnostics line with a match in stderr: ${h.stderr()}`);
     assert.strictEqual(periodic['command'], 'watch');
-    for (const key of ['flushCount', 'cleanCount', 'matchCount', 'rebuttalSent', 'rebuttalFailed', 'rebuttalSuppressed', 'bufferFlushedFull', 'uptime_s']) {
+    for (const key of ['flushCount', 'cleanCount', 'matchCount', 'rebuttalSent', 'rebuttalFailed', 'rebuttalSuppressed', 'rebuttalSuppressedQuietPeriod', 'rebuttalSuppressedCooldown', 'rebuttalSuppressedDuplicate', 'rebuttalSuppressedLowConfidence', 'rebuttalSuppressedProjectLocal', 'bufferFlushedFull', 'uptime_s']) {
       assert.strictEqual(typeof periodic[key], 'number', `${key} should be a numeric watcher stat`);
     }
     assert.ok((periodic['flushCount'] as number) >= (periodic['matchCount'] as number));

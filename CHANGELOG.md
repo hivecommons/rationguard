@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- `watch --diagnostics` now breaks `rebuttalSuppressed` down by skip path with five fixed counters (`rebuttalSuppressedQuietPeriod`, `rebuttalSuppressedCooldown`, `rebuttalSuppressedDuplicate`, `rebuttalSuppressedLowConfidence`, `rebuttalSuppressedProjectLocal`) that always sum to it, so an operator can tell burst suppression from excuses that can never be auto-sent without restarting under `--verbose`. `rebuttalSuppressed` is unchanged (#556).
+
 - `watch --log-format=json` now adds a bounded `reason` (`tmux_not_found`, `session_not_found` or `tmux_error`) to `rebuttal_delivery` events with `delivery: "failed"`, so a lost rebuttal can be attributed without rerunning under `--verbose`. The reason is classified from the tmux error and never copies its text; `pluk` and `tmux` events are unchanged (#540).
 
 - `--cli=bob` (IBM Bob Shell) is now accepted by `attach` and `watch`, with `--dangerous` mapping to `--approval-mode yolo`, by bumping the bundled `@hivecommons/pluk` from 0.11.0 to 0.12.0 (#535). `--help`, the README, the ROADMAP supported-CLI matrix, the bug-report form and the npm keywords list `bob` alongside the other CLIs.

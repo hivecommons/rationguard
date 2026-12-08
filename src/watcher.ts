@@ -172,6 +172,12 @@ export interface WatcherStats {
   rebuttalSent: number;
   rebuttalFailed: number;
   rebuttalSuppressed: number;
+  /** Breakdown of rebuttalSuppressed by skip path; the five always sum to it. */
+  rebuttalSuppressedQuietPeriod: number;
+  rebuttalSuppressedCooldown: number;
+  rebuttalSuppressedDuplicate: number;
+  rebuttalSuppressedLowConfidence: number;
+  rebuttalSuppressedProjectLocal: number;
   bufferFlushedFull: number;
 }
 
@@ -183,6 +189,11 @@ export function emptyWatcherStats(): WatcherStats {
     rebuttalSent: 0,
     rebuttalFailed: 0,
     rebuttalSuppressed: 0,
+    rebuttalSuppressedQuietPeriod: 0,
+    rebuttalSuppressedCooldown: 0,
+    rebuttalSuppressedDuplicate: 0,
+    rebuttalSuppressedLowConfidence: 0,
+    rebuttalSuppressedProjectLocal: 0,
     bufferFlushedFull: 0,
   };
 }
@@ -331,6 +342,7 @@ export class Watcher extends EventEmitter {
     if (!result.clean && quietRemaining > 0) {
       this.log(`flush #${this.flushCount}: ${result.matches.length} match(es) suppressed (post-rebuttal quiet period, ${Math.round(quietRemaining / 1000)}s remaining)`);
       this.stats_.rebuttalSuppressed += result.matches.length;
+      this.stats_.rebuttalSuppressedQuietPeriod += result.matches.length;
       return;
     }
 
@@ -373,11 +385,13 @@ export class Watcher extends EventEmitter {
           if (match.excuse.source === 'project') {
             this.log(`skipping rebuttal for "${this.safe(match.excuse.pattern)}" (project-local excuse — untrusted working directory, detection only)`);
             this.stats_.rebuttalSuppressed++;
+            this.stats_.rebuttalSuppressedProjectLocal++;
             continue;
           }
           if (match.confidence < REBUTTAL_SEND_CONFIDENCE_THRESHOLD) {
             this.log(`skipping rebuttal for "${this.safe(match.excuse.pattern)}" (low confidence ${Math.round(match.confidence * 100)}%, detection only)`);
             this.stats_.rebuttalSuppressed++;
+            this.stats_.rebuttalSuppressedLowConfidence++;
             continue;
           }
           const key = match.excuse.pattern;
@@ -385,12 +399,14 @@ export class Watcher extends EventEmitter {
           if (now - lastSent < REBUTTAL_COOLDOWN_MS) {
             this.log(`skipping rebuttal for "${this.safe(key)}" (cooldown, ${Math.round((REBUTTAL_COOLDOWN_MS - (now - lastSent)) / 1000)}s remaining)`);
             this.stats_.rebuttalSuppressed++;
+            this.stats_.rebuttalSuppressedCooldown++;
             continue;
           }
           if (sentTexts.has(match.excuse.rebuttal)) {
             this.log(`skipping duplicate rebuttal text for "${this.safe(key)}"`);
             this.rebuttalCooldowns.set(key, now);
             this.stats_.rebuttalSuppressed++;
+            this.stats_.rebuttalSuppressedDuplicate++;
             continue;
           }
           this.rebuttalCooldowns.set(key, now);
