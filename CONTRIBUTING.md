@@ -69,11 +69,15 @@ shown in code in `README.md`, `CONTRIBUTING.md`, `SECURITY.md` and
 dispatches and the flags `src/cli.ts` reads, and the help text must list the
 same flags. The supported-CLI matrix in `ROADMAP.md` and the `--dangerous`
 table in `README.md` are checked against the `--cli` values in the help text
-and the flag mapping in the installed `@hivecommons/pluk`. Run it whenever you touch anything under
+and the flag mapping in the installed `@hivecommons/pluk`. Every `watch`
+diagnostics counter in `emptyWatcherStats()` and every `DeliveryFailureReason`
+must be named in `runbooks/watch-session-degraded.md`, and every event name
+passed to `logEvent()` must be named in some runbook. Run it whenever you touch anything under
 `.github/`, the `files` field in `package.json`, the subcommands, flags or
 `--cli` values in `src/cli.ts`, `ExcuseCategory` in `src/types.ts`, a README
 heading, the `--dangerous` table or supported-CLI matrix, the `@hivecommons/pluk`
-version, or a CLI invocation in the docs or runbooks:
+version, a CLI invocation in the docs or runbooks, or a diagnostics counter,
+delivery failure reason or `logEvent()` name:
 
 ```bash
 npm run test:workflows
