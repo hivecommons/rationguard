@@ -1,0 +1,79 @@
+// Run with: node --test .github/tests/runbook-signals.test.cjs
+//
+// The runbooks tell an operator which `--diagnostics` counter to read and
+// which stderr event to grep for (`grep store_read_failed`, a `failed`
+// rebuttal_delivery with reason `session_not_found`). Those names are only
+// useful if they match what the code emits: a counter added to WatcherStats
+// or a new logEvent() name that no runbook mentions leaves the operator with
+// a signal they cannot interpret, and a renamed one leaves the runbook
+// pointing at a grep that never matches. docs-cli-surface.test.cjs pins the
+// commands and flags; this pins the signals, read from the source the same
+// way so it needs no build.
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { readFileSync, readdirSync } = require('node:fs');
+const { join } = require('node:path');
+
+const repoRoot = join(__dirname, '../..');
+const read = rel => readFileSync(join(repoRoot, rel), 'utf8');
+
+const WATCHER_SRC = read('src/watcher.ts');
+const WATCH_RUNBOOK = 'runbooks/watch-session-degraded.md';
+const RUNBOOKS = readdirSync(join(repoRoot, 'runbooks'))
+  .filter(f => f.endsWith('.md'))
+  .map(f => ({ file: join('runbooks', f), text: read(join('runbooks', f)) }));
+
+const SHIPPED_SRC = readdirSync(join(repoRoot, 'src'))
+  .filter(f => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+  .map(f => read(join('src', f)));
+
+// Keys of the object emptyWatcherStats() returns: every counter that lands in
+// a `rationguard_diagnostics` line for `watch`.
+function watcherStatKeys() {
+  const start = WATCHER_SRC.indexOf('export function emptyWatcherStats()');
+  assert.notEqual(start, -1, 'src/watcher.ts must export emptyWatcherStats()');
+  const body = WATCHER_SRC.slice(start, WATCHER_SRC.indexOf('\n}\n', start));
+  const keys = [...body.matchAll(/^\s+(\w+):\s*0,/gm)].map(m => m[1]);
+  assert.ok(keys.length > 0, 'found no counters in emptyWatcherStats()');
+  return keys;
+}
+
+// Every event name passed to logEvent() in shipped code, plus bounded events
+// declared as `event: '<name>'` in types (sighting_record_failed is emitted
+// through an onEvent callback rather than logEvent directly).
+function emittedEventNames() {
+  const names = new Set();
+  for (const src of SHIPPED_SRC) {
+    for (const m of src.matchAll(/logEvent\(\s*'([a-z_]+)'/g)) names.add(m[1]);
+    for (const m of src.matchAll(/\bevent:\s*'([a-z_]+)'/g)) names.add(m[1]);
+  }
+  assert.ok(names.size > 0, 'found no logEvent() names in src/');
+  return [...names].sort();
+}
+
+function deliveryFailureReasons() {
+  const m = WATCHER_SRC.match(/export type DeliveryFailureReason\s*=\s*([^;]+);/);
+  assert.ok(m, 'src/watcher.ts must declare DeliveryFailureReason');
+  const reasons = [...m[1].matchAll(/'([a-z_]+)'/g)].map(r => r[1]);
+  assert.ok(reasons.length > 0, 'DeliveryFailureReason has no members');
+  return reasons;
+}
+
+const mentions = (text, name) => new RegExp('`[^`]*\\b' + name + '\\b[^`]*`').test(text);
+
+test('every watch diagnostics counter is explained in the watch runbook', () => {
+  const text = read(WATCH_RUNBOOK);
+  const missing = watcherStatKeys().filter(k => !mentions(text, k));
+  assert.deepEqual(missing, [], `WatcherStats counters not named in ${WATCH_RUNBOOK}`);
+});
+
+test('every emitted stderr event is named in some runbook', () => {
+  const missing = emittedEventNames().filter(e => !RUNBOOKS.some(r => mentions(r.text, e)));
+  assert.deepEqual(missing, [], 'logEvent() names no runbook tells an operator to look for');
+});
+
+test('every rebuttal delivery failure reason is explained in the watch runbook', () => {
+  const text = read(WATCH_RUNBOOK);
+  const missing = deliveryFailureReasons().filter(r => !mentions(text, r));
+  assert.deepEqual(missing, [], `DeliveryFailureReason values not named in ${WATCH_RUNBOOK}`);
+});
