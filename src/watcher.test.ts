@@ -6,8 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Watcher, createWatcher, resolvePlukSendBin, emptyWatcherStats, classifyTmuxFailure, type WatcherDetection, type WatcherOptions } from './watcher.js';
-import type { PlukEvent, Subscriber } from '@hivecommons/pluk';
+import { Watcher, createWatcher, resolvePlukSendBin, emptyWatcherStats, classifyTmuxFailure, patternWarnReason, type WatcherDetection, type WatcherOptions } from './watcher.js';
+import type { PlukEvent, Subscriber, WatchHandle as PlukWatchHandle, WatchStats as PlukWatchStats } from '@hivecommons/pluk';
 
 // The Watcher reads user excuses from $HOME/.rationguard and project excuses
 // from ./.rationguard, and its detections write sightings back to $HOME.
@@ -1346,6 +1346,75 @@ describe('live watch mode (stdin classification)', () => {
     // stop() must not throw when releasing the readline-backed handle.
     watcher.stop();
   });
+
+  it('passes onWarn through as a bounded pattern_warn event (invalid regex)', async () => {
+    const patternsDir = path.join(sandbox, 'bad-patterns');
+    fs.mkdirSync(patternsDir, { recursive: true });
+    fs.writeFileSync(path.join(patternsDir, 'claude.patterns'), "IDLE_PATTERN='('\n");
+
+    const lines: string[] = [];
+    const realError = console.error;
+    console.error = (line: string) => { lines.push(line); };
+    try {
+      const { watcher } = makeWatcher({ mode: 'watch', cli: 'claude', patternsDir });
+      await watcher.start();
+      watcher.stop();
+    } finally {
+      console.error = realError;
+    }
+
+    const warns = lines
+      .map(l => { try { return JSON.parse(l); } catch { return null; } })
+      .filter(e => e?.event === 'pattern_warn');
+    assert.strictEqual(warns.length, 1, `expected one pattern_warn event, got: ${lines.join(' | ')}`);
+    const { timestamp, ...event } = warns[0];
+    assert.ok(!Number.isNaN(Date.parse(timestamp)));
+    assert.deepStrictEqual(event, { event: 'pattern_warn', cli: 'claude', reason: 'invalid_pattern' });
+  });
+
+  it('passes onWarn through as a bounded pattern_warn event (fallback pattern set)', async () => {
+    // A patterns dir with no claude.patterns makes pluk fall back to the
+    // bundled set and warn about it.
+    const patternsDir = path.join(sandbox, 'empty-patterns');
+    fs.mkdirSync(patternsDir, { recursive: true });
+    fs.writeFileSync(path.join(patternsDir, 'other.patterns'), "IDLE_PATTERN='x'\n");
+
+    const lines: string[] = [];
+    const realError = console.error;
+    console.error = (line: string) => { lines.push(line); };
+    try {
+      const { watcher } = makeWatcher({ mode: 'watch', cli: 'claude', patternsDir });
+      await watcher.start();
+      watcher.stop();
+    } finally {
+      console.error = realError;
+    }
+
+    const warns = lines
+      .map(l => { try { return JSON.parse(l); } catch { return null; } })
+      .filter(e => e?.event === 'pattern_warn');
+    assert.strictEqual(warns.length, 1, `expected one pattern_warn event, got: ${lines.join(' | ')}`);
+    assert.deepStrictEqual(
+      { event: warns[0].event, cli: warns[0].cli, reason: warns[0].reason },
+      { event: 'pattern_warn', cli: 'claude', reason: 'patterns_fallback' },
+    );
+  });
+});
+
+describe('patternWarnReason', () => {
+  it('classifies pluk warning messages into a closed set of slugs', () => {
+    assert.strictEqual(
+      patternWarnReason("IDLE_PATTERN in claude.patterns is not a valid regular expression (Invalid regular expression: /(/: Unterminated group); detector disabled"),
+      'invalid_pattern',
+    );
+    assert.strictEqual(
+      patternWarnReason('patterns-dir /tmp/p has no readable claude.patterns; using bundled patterns'),
+      'patterns_fallback',
+    );
+    // A future pluk message shape must map to a slug, never pass through.
+    assert.strictEqual(patternWarnReason('something entirely new'), 'unrecognized');
+    assert.strictEqual(patternWarnReason(''), 'unrecognized');
+  });
 });
 
 describe('bounded stats (#diagnostics)', () => {
@@ -1355,6 +1424,51 @@ describe('bounded stats (#diagnostics)', () => {
     const s = watcher.stats();
     s.flushCount = 999;
     assert.strictEqual(watcher.stats().flushCount, 0);
+    watcher.stop();
+  });
+
+  it('merge the pluk watch handle counters in watch mode', async () => {
+    const { watcher } = makeWatcher({ mode: 'watch' });
+    await watcher.start();
+    // Release the real readline-backed handle before stubbing, so the test
+    // never leaks an open stdin interface.
+    watcher.stop();
+
+    // A stub handle stands in for pluk's counters: the merge itself is what
+    // is under test (driving real stdin lines would couple it to the runner).
+    const plukStats: PlukWatchStats = {
+      linesSeen: 5,
+      framesPolled: 0,
+      captureFailures: 0,
+      classifyErrors: 2,
+      inputErrors: 1,
+      eventsEmitted: 5,
+      emitErrors: 1,
+      eventsFiltered: 0,
+    };
+    (watcher as unknown as { watchHandle: PlukWatchHandle }).watchHandle = {
+      stop: () => {},
+      stats: () => ({ ...plukStats }),
+      classificationStats: () => ({ patternMatches: {}, classifierMisses: 0 }),
+    } as unknown as PlukWatchHandle;
+
+    const s = watcher.stats();
+    assert.strictEqual(s.flushCount, 0, 'rationguard counters still start at zero');
+    assert.strictEqual(s.linesSeen, 5);
+    assert.strictEqual(s.classifyErrors, 2);
+    assert.strictEqual(s.inputErrors, 1);
+    assert.strictEqual(s.emitErrors, 1);
+    // The snapshot is a copy, not a live reference (see the subscribe-mode
+    // snapshot test above): mutating it must not leak into the next read.
+    s.linesSeen = 999;
+    assert.strictEqual(watcher.stats().linesSeen, 5);
+  });
+
+  it('carry no pluk counters in subscribe mode', () => {
+    const { watcher } = makeWatcher();
+    const s = watcher.stats();
+    assert.strictEqual('linesSeen' in s, false);
+    assert.strictEqual('classifyErrors' in s, false);
     watcher.stop();
   });
 

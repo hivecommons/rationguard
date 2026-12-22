@@ -21,7 +21,10 @@ goes to stderr, never stdout:
 rationguard watch <session> --diagnostics=30 --verbose
 ```
 
-Read the counters in each `rationguard_diagnostics` line:
+Read the counters in each `rationguard_diagnostics` line. In `--mode=watch`
+the line also carries the `@hivecommons/pluk` classifier's own health
+counters (they never appear in `--mode=subscribe`, where pluk only relays
+events rationguard reads from the run directory):
 
 | Counter | Meaning if it looks wrong |
 |---|---|
@@ -30,6 +33,12 @@ Read the counters in each `rationguard_diagnostics` line:
 | `matchCount` grows, `rebuttalSent` is 0, `rebuttalSuppressed` grows | `rebuttalSuppressed` counts every match that was not sent: cooldown (30s per pattern), the 60s post-rebuttal quiet period, a duplicate rebuttal text, confidence below 70%, or a project-local excuse (never auto-sent). Matches that land in the 60s post-rebuttal quiet period are added to `rebuttalSuppressed` without being counted in `matchCount`, so `rebuttalSuppressed` can exceed `matchCount` after a send; those matches are not emitted as detections or recorded as sightings. The five breakdown counters say which path applies and always sum to `rebuttalSuppressed`: `rebuttalSuppressedQuietPeriod`, `rebuttalSuppressedCooldown` and `rebuttalSuppressedDuplicate` are normal under bursts and clear by themselves; `rebuttalSuppressedLowConfidence` or `rebuttalSuppressedProjectLocal` growing with `rebuttalSent` at 0 means the matching excuses can never be auto-sent (raise their keyword coverage, or move a project-local excuse to the user store if you trust it). `--verbose` logs each skip with its pattern. |
 | `rebuttalFailed` grows | Detection works but `pluk-send` delivery fails. See "Delivery failing". |
 | `bufferFlushedFull` grows quickly | Output volume is overflowing the buffer; matches may be split. Check for a runaway log loop in the agent. |
+| `linesSeen` stays 0 (watch mode) | pluk's classifier is seeing no input at all — the stream feeding `watch` is closed or stalled, so nothing can be detected. |
+| `classifyErrors` grows (watch mode) | pluk dropped lines whose classification threw; detection is silently missing output. |
+| `inputErrors` grows (watch mode) | The input stream itself is erroring (stdin read failures); pluk keeps going but sees less and less. |
+| `emitErrors` grows (watch mode) | rationguard's own event handler threw while pluk delivered an event, so the event was classified but never processed — the watcher is broken, not the agent. |
+| `eventsEmitted` (watch mode) | Events pluk handed to the watcher, including ones the handler threw on; compare with `linesSeen` to see how much input became events. |
+| `framesPolled`, `captureFailures`, `eventsFiltered` (watch mode) | Capture-mode/filter counters: rationguard runs pluk in stream mode with no filter, so these stay 0 and only a pluk upgrade changing that would move them. |
 
 Delivery fallbacks are also visible without `--verbose`: a failed `pluk-send`
 that falls back to tmux is always logged to stderr, and
@@ -43,6 +52,17 @@ logs, then see "Delivery failing"). A `failed` line also carries a bounded
 `session_not_found` (the tmux session or server is gone), or `tmux_error`
 (anything else; rerun without `--log-format=json`, where the
 `FAILED both methods` line carries the underlying tmux error).
+
+Pattern-set degradation has its own event: in `--mode=watch`, pluk loads the
+pattern set it classifies with, and a warning about that set is logged as a
+`pattern_warn` event (`grep pattern_warn`) carrying only `cli` and a bounded
+`reason` — `invalid_pattern` (a pattern in the set is not a valid regular
+expression and its detector was disabled), `patterns_fallback`
+(`--patterns-dir` had no readable `<cli>.patterns`, so pluk fell back to its
+bundled set), or `unrecognized` (a warning from a newer pluk this version
+does not classify). Either of the first two means the classifier is running
+degraded and may miss states it normally detects; fix the pattern file or the
+`--patterns-dir` path and restart.
 
 ## Diagnose
 
