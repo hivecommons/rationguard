@@ -8,9 +8,17 @@ import type { ExcuseCategory, Excuse, RationguardEvent, SightingRecordFailedEven
 import { Watcher, isValidSessionName } from './watcher.js';
 import type { WatcherDetection } from './watcher.js';
 import { discoverSessions, attach, type SessionInfo } from '@hivecommons/pluk';
+// Deep import on purpose: the stale-watcher reap below must split a
+// multi-word --rationguard-bin exactly the way pluk's attach() splits it when
+// it spawns the watcher and builds its own kill pattern, or the pattern here
+// and the command line there drift apart. pluk does not re-export the splitter
+// from its index, so this is the only way to share the one implementation
+// instead of maintaining a lookalike that can diverge.
+import { splitShellWords } from '@hivecommons/pluk/dist/attach.js';
 import { displayWidth, padEndDisplay, sanitizeForTerminal, stringifyForTerminal, stripTerminalEscapes } from './sanitize.js';
 import { logEvent, startDiagnostics } from './diagnostics.js';
 import fs from 'node:fs';
+import { execFileSync } from 'node:child_process';
 import { COMMAND_FLAGS, parseFlags, rejectUnsupportedFlags, requirePathFlag, requireBooleanFlag, requireValueFlag, requireDiagnosticsSeconds, requireOneOf, requireWatchPatterns } from './flags.js';
 
 const ANSI_RED = '\x1b[31m';
@@ -351,6 +359,73 @@ function selfCommand(): string {
   return `${shellQuote(process.execPath)} ${shellQuote(process.argv[1] ?? '')}`;
 }
 
+// Escape one literal word for a pgrep -f ERE — the same character set pluk's
+// rationguardWatcherPattern escapes, so a pattern built here matches exactly
+// what one built there would.
+function escapePgrepWord(word: string): string {
+  return word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Kill the watcher a previous attach left running for this session before
+// attach() spawns a fresh one.
+//
+// #563 rework: pluk builds its stale-watcher pgrep pattern from the FULL
+// resolved --rationguard-bin string, so once cmdAttach composes the watcher
+// flags into it, a re-attach with a different flag set (or none at all) no
+// longer matches the watcher an earlier attach spawned — the pattern gains
+// the new flags, the old watcher's command line lacks them — and both end up
+// reading the same session, with --rebuttal=send typing rebuttals twice.
+// pluk's own fallback pattern only covers the PATH-spawned `rationguard`
+// form, not this executable's default `node …/cli.js` form. Reap here first,
+// from the bin ALONE: the same shell words pluk spawns, with any composed
+// watcher flags allowed between them and `watch`, so the kill does not depend
+// on the flags either attach used. pluk's own reap still runs after this
+// inside attach() and keeps covering the same-bin case.
+function reapStaleWatchers(session: string, bin: string): void {
+  const escapedSession = session.replace(/\./g, '\\.');
+  // Composed watcher flags sit between the bin words and `watch`
+  // (`<bin> --diagnostics=30 watch <session> …`); allow any run of them so
+  // the pattern matches a watcher spawned with different flags — or none.
+  const flagWords = '( --[^ ]+)*';
+  const binWords = splitShellWords(bin).map(escapePgrepWord).join(' ');
+  // The bare `rationguard` form reaps watchers a PATH-resolved pluk spawn or
+  // a directly-run `rationguard watch` left behind; pluk's fallback pattern
+  // covers the flagless ones, this extends it to flagged ones.
+  const patterns = new Set([
+    `${binWords}${flagWords} watch ${escapedSession}( |$)`,
+    `rationguard${flagWords} watch ${escapedSession}( |$)`,
+  ]);
+  // pgrep -f alone matches every process on the host; restrict to the
+  // invoking user's, as pluk's reap does (the uid form of -u works on both
+  // procps and BSD/macOS pgrep).
+  const userScope = typeof process.getuid === 'function' ? ['-u', String(process.getuid())] : [];
+  const pids = new Set<string>();
+  for (const pattern of patterns) {
+    let existing = '';
+    try {
+      existing = execFileSync('pgrep', [...userScope, '-f', pattern], {
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+    } catch {
+      // pgrep exits 1 when nothing matches; a missing pgrep fails pluk's
+      // reap the same quiet way, and attach() still runs.
+      continue;
+    }
+    for (const pid of existing.trim().split('\n')) {
+      if (pid && pid !== String(process.pid)) pids.add(pid);
+    }
+  }
+  for (const pid of pids) {
+    try {
+      execFileSync('kill', [pid], { stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf-8' });
+    } catch {
+      // A watcher that exited since pgrep must not abort the attach — the
+      // same rule pluk's own reap follows.
+    }
+  }
+}
+
 function cmdAttach(positional: string[], flags: Record<string, string>): void {
   requireBooleanFlag('no-raw', flags['no-raw']);
   requireBooleanFlag('no-open', flags['no-open']);
@@ -400,7 +475,11 @@ function cmdAttach(positional: string[], flags: Record<string, string>): void {
   if (flags['log-format'] !== undefined) {
     watcherFlagArgs.push(`--log-format=${flags['log-format']}`);
   }
-  const rationguardBin = [flagBin || envBin || selfCommand(), ...watcherFlagArgs].join(' ');
+  const binSource = flagBin || envBin || selfCommand();
+  // Reap from the bin alone BEFORE the flags are composed into it — see
+  // reapStaleWatchers: the kill must not depend on this attach's flag set.
+  reapStaleWatchers(session, binSource);
+  const rationguardBin = [binSource, ...watcherFlagArgs].join(' ');
 
   attach({
     session,
