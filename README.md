@@ -164,9 +164,12 @@ rebuttal and `warn` for a lost one, and a `failed` delivery also carries a
 `reason` (`tmux_not_found`, `session_not_found` or `tmux_error`).
 
 `check --log-format=json` likewise writes one bounded JSON line per match to
-stderr (`event`, `category`, `confidence`, `matched` count; never the text).
-Library users can pass `check(text, config, { onEvent })` to receive the same
-events and feed their own counters.
+stderr (`rationguard_event`, `event`, `level` (`info`), `category`,
+`confidence`, `matched` count, `timestamp`; never the text), and a
+`sighting_record_failed` line at `level` `warn` when the learned-excuses
+store cannot be written. Library users can pass
+`check(text, config, { onEvent })` to receive the bare match events
+(`event`, `category`, `confidence`, `matched`) and feed their own counters.
 
 Add `--diagnostics` (or `--diagnostics=<seconds>`, a number from 1 to 2147483.647; anything else is rejected) to `watch` for opt-in,
 local-only health visibility on a long-running session: a bounded JSON

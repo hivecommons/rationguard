@@ -248,12 +248,14 @@ describe('check', () => {
     it('check --log-format=json reports sighting_record_failed on stderr', () => {
       const res = run(['check', '--log-format=json', 'no work found']);
       assert.strictEqual(res.status, 0);
-      const events = res.stderr.trim().split('\n').map(line => JSON.parse(line) as { event: string; reason?: string });
+      const events = res.stderr.trim().split('\n').map(line => JSON.parse(line) as { event: string; level: string; rationguard_event: number; reason?: string });
       assert.ok(events.some(e => e.event === 'match'));
       const failed = events.filter(e => e.event === 'sighting_record_failed');
       assert.ok(failed.length >= 1);
       for (const e of failed) {
         assert.strictEqual(e.reason, 'ENOTDIR');
+        assert.strictEqual(e.level, 'warn');
+        assert.strictEqual(e.rationguard_event, 1);
         assert.ok(!JSON.stringify(e).includes(homeDir));
       }
     });
@@ -2507,7 +2509,10 @@ describe('check --log-format', () => {
     const lines = res.stderr.trim().split('\n').filter((l) => l.startsWith('{'));
     assert.ok(lines.length > 0);
     const ev = JSON.parse(lines[0]);
-    assert.deepStrictEqual(Object.keys(ev).sort(), ['category', 'confidence', 'event', 'matched']);
+    assert.deepStrictEqual(Object.keys(ev).sort(), ['category', 'confidence', 'event', 'level', 'matched', 'rationguard_event', 'timestamp']);
+    assert.strictEqual(ev.event, 'match');
+    assert.strictEqual(ev.level, 'info');
+    assert.strictEqual(ev.rationguard_event, 1);
     assert.ok(!res.stderr.includes('later'));
   });
 
