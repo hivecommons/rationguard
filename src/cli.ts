@@ -4,12 +4,12 @@ import { check, generatePromptBlock } from './checker.js';
 import { recordSighting, recordSightingIfEligible, listSightings, AUTO_LEARN_CONFIDENCE_THRESHOLD, REBUTTAL_SEND_CONFIDENCE_THRESHOLD } from './learner.js';
 import { getAllExcuses } from './excuses.js';
 import { CATEGORY_LABELS } from './types.js';
-import type { ExcuseCategory, Excuse } from './types.js';
+import type { ExcuseCategory, Excuse, RationguardEvent, SightingRecordFailedEvent } from './types.js';
 import { Watcher, isValidSessionName } from './watcher.js';
 import type { WatcherDetection } from './watcher.js';
 import { discoverSessions, attach, type SessionInfo } from '@hivecommons/pluk';
 import { displayWidth, padEndDisplay, sanitizeForTerminal, stringifyForTerminal, stripTerminalEscapes } from './sanitize.js';
-import { startDiagnostics } from './diagnostics.js';
+import { logEvent, startDiagnostics } from './diagnostics.js';
 import fs from 'node:fs';
 import { COMMAND_FLAGS, parseFlags, rejectUnsupportedFlags, requirePathFlag, requireBooleanFlag, requireValueFlag, requireDiagnosticsSeconds, requireOneOf, requireWatchPatterns } from './flags.js';
 
@@ -180,14 +180,21 @@ async function cmdCheck(positional: string[], flags: Record<string, string>): Pr
   const failOnMatch = flags['fail-on-match'] === 'true';
   const allExcuses = getAllExcuses();
   // Strip escapes before matching so inline SGR codes cannot split phrases.
-  const onEvent = jsonLog ? (event: object) => console.error(JSON.stringify(event)) : undefined;
-  const result = check(stripTerminalEscapes(input, ''), { excuses: allExcuses }, { onEvent });
+  // Route through logEvent so check lines carry the same `rationguard_event`
+  // marker, `level` and `timestamp` as watch's (#564).
+  const onMatch = jsonLog
+    ? (ev: RationguardEvent) => logEvent(ev.event, 'info', { category: ev.category, confidence: ev.confidence, matched: ev.matched })
+    : undefined;
+  const onSightingFailed = jsonLog
+    ? (ev: SightingRecordFailedEvent) => logEvent(ev.event, 'warn', { reason: ev.reason })
+    : undefined;
+  const result = check(stripTerminalEscapes(input, ''), { excuses: allExcuses }, { onEvent: onMatch });
 
   // Eligibility (confidence threshold, project-source exclusion) is decided
   // once in learner.ts and shared with watcher.ts — see recordSightingIfEligible.
   // Learning failures only surface under --log-format=json: hooks read stderr.
   for (const match of result.matches) {
-    recordSightingIfEligible(match, { onEvent });
+    recordSightingIfEligible(match, { onEvent: onSightingFailed });
   }
 
   if (flags['json'] === 'true') {

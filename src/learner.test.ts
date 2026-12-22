@@ -440,7 +440,7 @@ describe('store lock', () => {
     assert.strictEqual(lines.length, 1);
     const { timestamp, ...event } = JSON.parse(lines[0]!);
     assert.ok(!Number.isNaN(Date.parse(timestamp)));
-    assert.deepStrictEqual(event, { event: 'store_lock_timeout', waitedMs: 30 });
+    assert.deepStrictEqual(event, { rationguard_event: 1, event: 'store_lock_timeout', level: 'warn', waitedMs: 30 });
   });
 
   it('reclaims a stale lock left by a crashed process', () => {
@@ -790,7 +790,9 @@ describe('corrupt store preservation', () => {
     const { timestamp, ...event } = JSON.parse(stderrLines[0]!);
     assert.ok(!Number.isNaN(Date.parse(timestamp)));
     assert.deepStrictEqual(event, {
+      rationguard_event: 1,
       event: 'store_preserved',
+      level: 'warn',
       filePath: path.join(base(), 'sightings.json'),
       corruptPath: path.join(base(), siblings[0]!),
     });
@@ -861,7 +863,9 @@ describe('corrupt store preservation', () => {
     const { timestamp, ...event } = JSON.parse(stderrLines[0]!);
     assert.ok(!Number.isNaN(Date.parse(timestamp)));
     assert.deepStrictEqual(event, {
+      rationguard_event: 1,
       event: 'store_entries_dropped',
+      level: 'warn',
       filePath: path.join(base(), 'sightings.json'),
       dropped: 1,
       kept: 1,
@@ -877,7 +881,9 @@ describe('corrupt store preservation', () => {
     const { timestamp, ...event } = JSON.parse(stderrLines[0]!);
     assert.ok(!Number.isNaN(Date.parse(timestamp)));
     assert.deepStrictEqual(event, {
+      rationguard_event: 1,
       event: 'store_entries_dropped',
+      level: 'warn',
       filePath: path.join(base(), 'custom-excuses.json'),
       dropped: 1,
       kept: 1,
@@ -1054,7 +1060,7 @@ describe('corrupt store preservation', () => {
     }
     assert.strictEqual(stderrLines.length, 1);
     const failed = JSON.parse(stderrLines[0]!);
-    assert.deepStrictEqual(Object.keys(failed).sort(), ['event', 'filePath', 'reason', 'timestamp']);
+    assert.deepStrictEqual(Object.keys(failed).sort(), ['event', 'filePath', 'level', 'rationguard_event', 'reason', 'timestamp']);
     assert.strictEqual(failed.event, 'store_read_failed');
     assert.strictEqual(failed.reason, 'EACCES');
   });
@@ -1076,7 +1082,9 @@ describe('corrupt store preservation', () => {
     const { timestamp, ...event } = JSON.parse(stderrLines[0]!);
     assert.ok(!Number.isNaN(Date.parse(timestamp)));
     assert.deepStrictEqual(event, {
+      rationguard_event: 1,
       event: 'store_read_failed',
+      level: 'warn',
       filePath: path.join(base(), 'custom-excuses.json'),
       reason: 'EACCES',
     });
@@ -1133,7 +1141,7 @@ describe('corrupt store preservation', () => {
     }
     assert.strictEqual(stderrLines.length, 1);
     const failed = JSON.parse(stderrLines[0]!);
-    assert.deepStrictEqual(Object.keys(failed).sort(), ['corruptPath', 'event', 'filePath', 'reason', 'timestamp']);
+    assert.deepStrictEqual(Object.keys(failed).sort(), ['corruptPath', 'event', 'filePath', 'level', 'rationguard_event', 'reason', 'timestamp']);
     assert.strictEqual(failed.event, 'store_preserve_failed');
     assert.strictEqual(failed.filePath, path.join(base(), 'sightings.json'));
     assert.ok(failed.reason.includes('EACCES'));

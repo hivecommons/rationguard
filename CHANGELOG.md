@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Every structured stderr event (`rebuttal_delivery`, `store_read_failed`, `store_entries_dropped`, `store_preserved`, `store_preserve_failed`, `store_lock_timeout`, `sighting_record_failed`, `pattern_warn`) now carries a closed-set `level` — `info` for a delivered rebuttal, `warn` for a lost rebuttal, store damage or a degraded pattern set — and the schema marker `rationguard_event: 1`, mirroring `rationguard_diagnostics: 1`, on both `watch` and `check --log-format=json` (whose `match` lines now carry `level: info`, the marker and a `timestamp` too), so `--log-format=json` consumers can filter warnings without hardcoding an event-name list and evolve the line shape later without breaking line-oriented parsers. Event names and every other field are unchanged (#564).
+
 - `watch --mode=watch --diagnostics` now merges the bundled pluk classifier's own health counters (`linesSeen`, `classifyErrors`, `inputErrors`, `emitErrors`, `eventsEmitted`, `framesPolled`, `captureFailures`, `eventsFiltered`) into each diagnostics line, so a watch session that sees no input, drops lines in classification, or loses events to a throwing handler is distinguishable from a quiet agent instead of showing only `flushCount` frozen at 0. `--mode=subscribe` output is unchanged (#562).
 
 - `watch --mode=watch` now forwards pluk's pattern-set warnings to the stderr event channel as a bounded `pattern_warn` event (`cli` plus a `reason` of `invalid_pattern`, `patterns_fallback` or `unrecognized` — never the warning text, which can quote pattern content), so a degraded or fallback pattern set is visible under `--log-format=json` and in runbook greps instead of silently degrading detection (#562).

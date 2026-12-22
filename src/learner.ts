@@ -104,6 +104,7 @@ function noteDroppedEntries(filePath: string, raw: string, dropped: number, kept
   droppedOriginals.set(filePath, raw);
   logEvent(
     'store_entries_dropped',
+    'warn',
     { filePath, dropped, kept },
     `rationguard: ${filePath} had ${dropped} entries with an unexpected shape; they were ignored and the original is kept as ${path.basename(filePath)}.dropped-<timestamp>.json on the next write`,
   );
@@ -123,11 +124,12 @@ function preserveDroppedOriginal(filePath: string): void {
     // Create-exclusive: the pre-drop copy must never follow or truncate a
     // path that already exists under the timestamped name.
     fs.writeFileSync(corruptPath, raw, { mode: 0o600, flag: 'wx' });
-    logEvent('store_preserved', { filePath, corruptPath });
+    logEvent('store_preserved', 'warn', { filePath, corruptPath });
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     logEvent(
       'store_preserve_failed',
+      'warn',
       { filePath, corruptPath, reason },
       `rationguard: ${filePath} had entries dropped and the original could not be copied to ${corruptPath}: ${reason}`,
     );
@@ -151,13 +153,14 @@ function preserveCorruptFile(filePath: string): void {
     fs.renameSync(filePath, corruptPath);
     // Recovery can run before or after check's JSON match events. Keep this
     // diagnostic line-oriented JSON too, including when paths contain newlines.
-    logEvent('store_preserved', { filePath, corruptPath });
+    logEvent('store_preserved', 'warn', { filePath, corruptPath });
   } catch (err) {
     // Best effort; fall through to an empty store, but say so: the next write
     // will replace the unreadable file.
     const reason = err instanceof Error ? err.message : String(err);
     logEvent(
       'store_preserve_failed',
+      'warn',
       { filePath, corruptPath, reason },
       `rationguard: ${filePath} was not valid JSON and could not be moved aside to ${corruptPath}: ${reason}`,
     );
@@ -172,6 +175,7 @@ function reportReadFailure(filePath: string, err: unknown): void {
   const reason = typeof code === 'string' ? code : 'error';
   logEvent(
     'store_read_failed',
+    'warn',
     { filePath, reason },
     `rationguard: could not read ${filePath} (${reason}); treating it as empty`,
   );
