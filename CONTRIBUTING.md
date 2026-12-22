@@ -41,6 +41,23 @@ on top of `npm test`. Check it locally before pushing:
 npm run test:coverage
 ```
 
+The gate measures every compiled module under `dist/`, loaded or not:
+`--test-coverage-include-all` reports never-loaded modules as 0% coverage, so
+a module no test executes fails the gate instead of silently vanishing from
+the report.
+
+`dist/cli.js` is never imported in-process — `src/cli.test.ts` runs the CLI as
+subprocesses — yet its execution counts. Node's test runner collects coverage
+through the `NODE_V8_COVERAGE` directory it sets in every test-file process,
+and the spawn helpers pass `...process.env` on to the CLI, so each subprocess
+writes V8 coverage into the same directory the runner aggregates. Keep that
+env inheritance when adding spawn helpers: building a minimal env for the
+child drops the CLI's coverage (the 0% fallback above then fails the gate
+loudly, which is the point).
+
+`--test-coverage-include-all` requires Node >= 24.23; CI enforces the gate on
+the Node 24 matrix leg.
+
 An advisory mutation-testing report (Stryker, configured in
 `stryker.config.json`) shows which mutants the tests do not catch, which line
 coverage alone cannot. It is report-only and never blocks CI. Run it locally with:
