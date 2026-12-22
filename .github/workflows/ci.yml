@@ -74,6 +74,42 @@ jobs:
           set -e
           [ "$rc" -eq 1 ] || { echo "expected exit 1 on usage error, got $rc"; exit 1; }
 
+      - name: pluk-send delivery smoke test
+        run: |
+          set -euo pipefail
+          # Execute the real pluk-send shipped by the installed @hivecommons/pluk
+          # with the exact argument shape sendRebuttal() builds in src/watcher.ts
+          # and prove the text reaches a live tmux pane. The unit suite only ever
+          # runs a stub that accepts anything, so without this step a flag rename
+          # in @hivecommons/pluk would silently break every rebuttal delivery
+          # (hivecommons/rationguard#560).
+          bin="$(node --input-type=module -e 'import { resolvePlukSendBin } from "./dist/watcher.js"; process.stdout.write(resolvePlukSendBin())')"
+          if [ ! -x "$bin" ] && ! command -v "$bin" >/dev/null 2>&1; then
+            echo "::error::pluk-send not found or not executable: $bin"
+            exit 1
+          fi
+          session="rg-pluk-send-$RANDOM"
+          tmux new-session -d -s "$session" sleep 60
+          trap 'tmux kill-session -t "=$session" 2>/dev/null || true' EXIT
+          probe="rationguard pluk-send probe $RANDOM"
+          # Same argv sendRebuttal builds: one --session=, one --text=, --enter.
+          "$bin" "--session=$session" "--text=$probe" --enter
+          pane="$(tmux capture-pane -p -t "=$session:")"
+          if ! grep -F "$probe" <<<"$pane"; then
+            echo "::error::probe text never reached the tmux pane; pluk-send exited 0 without delivering"
+            exit 1
+          fi
+          # Delivery failure must be loud: a pluk-send that exits 0 without
+          # delivering (or a stub that accepts anything) fails this step.
+          set +e
+          "$bin" "--session=${session}-gone" "--text=$probe" --enter >/dev/null 2>&1
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            echo "::error::pluk-send exited 0 sending to a nonexistent session"
+            exit 1
+          fi
+
       - name: Packed tarball smoke test
         run: |
           set -euo pipefail
