@@ -56,13 +56,24 @@ export function startDiagnostics(
 }
 
 /**
+ * Severity of a `logEvent` line, chosen by the call site: `info` for normal
+ * operation (a delivered rebuttal) and `warn` for anything an operator should
+ * look at (a lost rebuttal, store damage, a skipped lock).
+ */
+export type EventLevel = 'info' | 'warn';
+
+/**
  * Single structured emitter: one JSON line on stderr with a fixed `event`
- * name, an ISO `timestamp`, and a closed set of caller-supplied fields (enum
- * values or filesystem paths, never rebuttal text). When stderr is a TTY and
- * the caller supplies a `human` line, that line is printed instead.
+ * name, a closed-set `level`, an ISO `timestamp`, and a closed set of
+ * caller-supplied fields (enum values or filesystem paths, never rebuttal
+ * text). The line carries the schema marker `rationguard_event: 1` (mirroring
+ * `rationguard_diagnostics: 1`) so line-oriented consumers can evolve the
+ * shape later without guessing which version they parsed. When stderr is a
+ * TTY and the caller supplies a `human` line, that line is printed instead.
  */
 export function logEvent(
   event: string,
+  level: EventLevel,
   fields: Record<string, string | number | boolean> = {},
   human?: string,
   write: (line: string) => void = line => console.error(line),
@@ -71,5 +82,5 @@ export function logEvent(
     write(human);
     return;
   }
-  write(JSON.stringify({ event, ...fields, timestamp: new Date().toISOString() }));
+  write(JSON.stringify({ rationguard_event: 1, event, level, ...fields, timestamp: new Date().toISOString() }));
 }

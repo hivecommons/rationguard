@@ -110,7 +110,7 @@ export function classifyTmuxFailure(err: unknown): DeliveryFailureReason {
 
 /** One bounded JSON line per delivery event: enum/validated fields only, never rebuttal or session content. */
 function logDeliveryJson(session: string, delivery: 'pluk' | 'tmux' | 'failed', reason?: DeliveryFailureReason): void {
-  logEvent('rebuttal_delivery', reason ? { session, delivery, reason } : { session, delivery });
+  logEvent('rebuttal_delivery', delivery === 'failed' ? 'warn' : 'info', reason ? { session, delivery, reason } : { session, delivery });
 }
 
 function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, json = false, quiet = false): boolean {
@@ -318,6 +318,7 @@ export class Watcher extends EventEmitter {
     const cli = this.opts.cli ?? 'claude';
     logEvent(
       'pattern_warn',
+      'warn',
       { cli, reason },
       `rationguard: pluk pattern warning for ${cli} (${reason}); the pattern set is degraded, see the runbook`,
     );
@@ -422,7 +423,7 @@ export class Watcher extends EventEmitter {
         // decided once in learner.ts and shared with cli.ts — see
         // recordSightingIfEligible.
         recordSightingIfEligible(match, {
-          onEvent: ev => logEvent(ev.event, { reason: ev.reason }),
+          onEvent: ev => logEvent(ev.event, 'warn', { reason: ev.reason }),
         });
       }
 

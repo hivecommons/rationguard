@@ -172,7 +172,7 @@ export function withStoreLock<T>(dir: string, fn: () => T, opts: StoreLockOption
   const depth = lockDepths.get(lockPath) ?? 0;
   const { state, token } = depth > 0 ? { state: 'nested' as LockState, token: undefined } : acquireLock(dir, lockPath, opts);
   // Contention that outlasted maxWaitMs is the case where concurrent writers can drop each other's update.
-  if (state === 'held') logEvent('store_lock_timeout', { waitedMs: opts.maxWaitMs ?? LOCK_MAX_WAIT_MS });
+  if (state === 'held') logEvent('store_lock_timeout', 'warn', { waitedMs: opts.maxWaitMs ?? LOCK_MAX_WAIT_MS });
   lockDepths.set(lockPath, depth + 1);
   try {
     return fn();

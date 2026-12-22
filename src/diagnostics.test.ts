@@ -128,14 +128,24 @@ describe('startDiagnostics', () => {
 });
 
 describe('logEvent', () => {
-  it('writes one JSON line with event, fields and an ISO timestamp', () => {
+  it('writes one JSON line with the schema marker, event, level, fields and an ISO timestamp', () => {
     const lines: string[] = [];
-    logEvent('rebuttal_delivery', { session: 's', delivery: 'tmux' }, undefined, l => lines.push(l));
+    logEvent('rebuttal_delivery', 'info', { session: 's', delivery: 'tmux' }, undefined, l => lines.push(l));
     assert.strictEqual(lines.length, 1);
     const parsed = JSON.parse(lines[0]!);
-    assert.deepStrictEqual(Object.keys(parsed).sort(), ['delivery', 'event', 'session', 'timestamp']);
+    assert.deepStrictEqual(Object.keys(parsed).sort(), ['delivery', 'event', 'level', 'rationguard_event', 'session', 'timestamp']);
+    assert.strictEqual(parsed.rationguard_event, 1);
     assert.strictEqual(parsed.event, 'rebuttal_delivery');
+    assert.strictEqual(parsed.level, 'info');
     assert.ok(!Number.isNaN(Date.parse(parsed.timestamp)));
+  });
+
+  it('carries the call site level unchanged', () => {
+    const lines: string[] = [];
+    logEvent('store_read_failed', 'warn', { filePath: '/x', reason: 'EACCES' }, undefined, l => lines.push(l));
+    const parsed = JSON.parse(lines[0]!);
+    assert.strictEqual(parsed.level, 'warn');
+    assert.strictEqual(parsed.event, 'store_read_failed');
   });
 
   it('prints the human line instead when stderr is a TTY', () => {
@@ -143,7 +153,7 @@ describe('logEvent', () => {
     const desc = Object.getOwnPropertyDescriptor(process.stderr, 'isTTY');
     Object.defineProperty(process.stderr, 'isTTY', { value: true, configurable: true });
     try {
-      logEvent('x', {}, 'human line', l => lines.push(l));
+      logEvent('x', 'warn', {}, 'human line', l => lines.push(l));
     } finally {
       if (desc) Object.defineProperty(process.stderr, 'isTTY', desc);
       else delete (process.stderr as { isTTY?: boolean }).isTTY;

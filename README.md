@@ -158,9 +158,10 @@ to override pluk's CLI pattern directory (applies only with `--mode=watch`;
 `--patterns-dir` is ignored, with a warning, in the default
 `--mode=subscribe`; `--cli` is accepted there without a warning). A pluk-send failure that falls
 back to tmux is always logged as one line; add `--log-format=json` to emit
-bounded JSON lines (`event`, `session`, `delivery`, `timestamp`) on stderr
-instead; a `failed` delivery also carries a `reason` (`tmux_not_found`,
-`session_not_found` or `tmux_error`).
+bounded JSON lines (`rationguard_event`, `event`, `level`, `session`,
+`delivery`, `timestamp`) on stderr instead; `level` is `info` for a delivered
+rebuttal and `warn` for a lost one, and a `failed` delivery also carries a
+`reason` (`tmux_not_found`, `session_not_found` or `tmux_error`).
 
 `check --log-format=json` likewise writes one bounded JSON line per match to
 stderr (`event`, `category`, `confidence`, `matched` count; never the text).

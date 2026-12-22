@@ -942,10 +942,12 @@ describe('rebuttal delivery logging without --verbose', () => {
     const logs = runWithLogs({ logFormat: 'json' }, tmuxBinDir);
     const parsed = logs.map(l => JSON.parse(l) as Record<string, unknown>);
     assert.strictEqual(parsed.length, 1);
-    assert.deepStrictEqual(Object.keys(parsed[0]).sort(), ['delivery', 'event', 'session', 'timestamp']);
+    assert.deepStrictEqual(Object.keys(parsed[0]).sort(), ['delivery', 'event', 'level', 'rationguard_event', 'session', 'timestamp']);
     assert.strictEqual(parsed[0]['event'], 'rebuttal_delivery');
     assert.strictEqual(parsed[0]['session'], 'test-session');
     assert.strictEqual(parsed[0]['delivery'], 'tmux');
+    assert.strictEqual(parsed[0]['rationguard_event'], 1);
+    assert.strictEqual(parsed[0]['level'], 'info');
     assert.ok(!Number.isNaN(Date.parse(String(parsed[0]['timestamp']))));
   });
 
@@ -956,8 +958,10 @@ describe('rebuttal delivery logging without --verbose', () => {
     const parsed = logs.map(l => JSON.parse(l) as Record<string, unknown>);
     assert.strictEqual(parsed.length, 1);
     assert.strictEqual(parsed[0]['delivery'], 'failed');
-    assert.deepStrictEqual(Object.keys(parsed[0]).sort(), ['delivery', 'event', 'reason', 'session', 'timestamp']);
+    assert.deepStrictEqual(Object.keys(parsed[0]).sort(), ['delivery', 'event', 'level', 'rationguard_event', 'reason', 'session', 'timestamp']);
     assert.strictEqual(parsed[0]['reason'], 'tmux_not_found');
+    assert.strictEqual(parsed[0]['rationguard_event'], 1);
+    assert.strictEqual(parsed[0]['level'], 'warn');
   });
 
   for (const [stderrText, reason] of [
@@ -1369,7 +1373,7 @@ describe('live watch mode (stdin classification)', () => {
     assert.strictEqual(warns.length, 1, `expected one pattern_warn event, got: ${lines.join(' | ')}`);
     const { timestamp, ...event } = warns[0];
     assert.ok(!Number.isNaN(Date.parse(timestamp)));
-    assert.deepStrictEqual(event, { event: 'pattern_warn', cli: 'claude', reason: 'invalid_pattern' });
+    assert.deepStrictEqual(event, { rationguard_event: 1, event: 'pattern_warn', level: 'warn', cli: 'claude', reason: 'invalid_pattern' });
   });
 
   it('passes onWarn through as a bounded pattern_warn event (fallback pattern set)', async () => {
@@ -1395,8 +1399,8 @@ describe('live watch mode (stdin classification)', () => {
       .filter(e => e?.event === 'pattern_warn');
     assert.strictEqual(warns.length, 1, `expected one pattern_warn event, got: ${lines.join(' | ')}`);
     assert.deepStrictEqual(
-      { event: warns[0].event, cli: warns[0].cli, reason: warns[0].reason },
-      { event: 'pattern_warn', cli: 'claude', reason: 'patterns_fallback' },
+      { event: warns[0].event, level: warns[0].level, cli: warns[0].cli, reason: warns[0].reason },
+      { event: 'pattern_warn', level: 'warn', cli: 'claude', reason: 'patterns_fallback' },
     );
   });
 });
