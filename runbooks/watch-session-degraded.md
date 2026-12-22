@@ -28,8 +28,10 @@ are the ones that matter (the ones attached to the rebuttal-sending process).
 Re-attaching with different flags (or none) is safe: attach kills the watcher
 a previous attach left running for the session before spawning the new one,
 whatever flags either side carried, so the old watcher's counters are the ones
-that reset. An already-running attach-launched watcher you do not want to
-restart still needs the second-watcher procedure above.
+that reset. A re-attach rejected up front (a `--dir` that is not a directory,
+a `--rationguard-bin` that does not resolve) fails before that kill, leaving
+the previous watcher running. An already-running attach-launched watcher you
+do not want to restart still needs the second-watcher procedure above.
 
 Read the counters in each `rationguard_diagnostics` line. In `--mode=watch`
 the line also carries the `@hivecommons/pluk` classifier's own health

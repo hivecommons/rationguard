@@ -11,13 +11,18 @@ import { discoverSessions, attach, type SessionInfo } from '@hivecommons/pluk';
 // Deep import on purpose: the stale-watcher reap below must split a
 // multi-word --rationguard-bin exactly the way pluk's attach() splits it when
 // it spawns the watcher and builds its own kill pattern, or the pattern here
-// and the command line there drift apart. pluk does not re-export the splitter
-// from its index, so this is the only way to share the one implementation
-// instead of maintaining a lookalike that can diverge.
-import { splitShellWords } from '@hivecommons/pluk/dist/attach.js';
+// and the command line there drift apart. resolveRationguardBin is deep-imported
+// for the same reason: cmdAttach pre-runs pluk's own bin resolution so a bin
+// whose first word does not resolve fails attach before the reap kills the
+// session's running watcher, and reusing the one implementation means the
+// pre-check cannot drift from the check that gates the spawn. pluk re-exports
+// neither from its index, so this is the only way to share the implementations
+// instead of maintaining lookalikes that can diverge.
+import { splitShellWords, resolveRationguardBin } from '@hivecommons/pluk/dist/attach.js';
 import { displayWidth, padEndDisplay, sanitizeForTerminal, stringifyForTerminal, stripTerminalEscapes } from './sanitize.js';
 import { logEvent, startDiagnostics } from './diagnostics.js';
 import fs from 'node:fs';
+import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { COMMAND_FLAGS, parseFlags, rejectUnsupportedFlags, requirePathFlag, requireBooleanFlag, requireValueFlag, requireDiagnosticsSeconds, requireOneOf, requireWatchPatterns } from './flags.js';
 
@@ -476,6 +481,26 @@ function cmdAttach(positional: string[], flags: Record<string, string>): void {
     watcherFlagArgs.push(`--log-format=${flags['log-format']}`);
   }
   const binSource = flagBin || envBin || selfCommand();
+  // #563 rework: the reap below kills the session's running watcher, so every
+  // pluk-side failure we can detect here must fire BEFORE it, or a typo'd
+  // re-attach (--dir=/nonexistent, an unresolvable --rationguard-bin first
+  // word) leaves the session unmonitored and --rebuttal=send delivery stopped.
+  // The two cheap ones are checked with pluk's own rules and messages — the
+  // --dir existence check mirrors attach()'s, and resolveRationguardBin is the
+  // exact resolution that gates the spawn — so the same command line fails the
+  // same way it always did, just before the kill instead of after it.
+  if (flags['dir'] !== undefined) {
+    if (flags['dir'] === '') throw new Error('--dir requires a non-empty path');
+    const workDir = path.resolve(flags['dir']);
+    let isDir = false;
+    try {
+      isDir = fs.statSync(workDir).isDirectory();
+    } catch {
+      // missing or unreadable: reported below
+    }
+    if (!isDir) throw new Error(`--dir is not a directory: ${flags['dir']}`);
+  }
+  resolveRationguardBin(binSource);
   // Reap from the bin alone BEFORE the flags are composed into it — see
   // reapStaleWatchers: the kill must not depend on this attach's flag set.
   reapStaleWatchers(session, binSource);
