@@ -12,7 +12,7 @@
     "prepublishOnly": "npm run build",
     "dev": "tsc --watch",
     "test": "node --test dist/*.test.js",
-    "test:coverage": "node --test --experimental-test-coverage --test-coverage-lines=99 --test-coverage-branches=95 --test-coverage-functions=100 dist/*.test.js",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include-all \"--test-coverage-include=dist/**/*.js\" \"--test-coverage-exclude=dist/*.test.js\" --test-coverage-lines=99 --test-coverage-branches=95 --test-coverage-functions=100 dist/*.test.js",
     "test:workflows": "node --test .github/tests/*.test.cjs",
     "test:mutation": "stryker run",
     "test:mutation:summary": "node .github/scripts/mutation-summary.cjs",

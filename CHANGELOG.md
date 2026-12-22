@@ -14,6 +14,10 @@ All notable changes to this project are documented in this file.
 
 - Every explicit command (`check`, `attach`, `watch`, `sessions`/`ls`, `prompt`, `add`, `list`, `sightings`) now rejects flags it does not read with `Error: Unsupported flag --<flag> for <command>. See rationguard --help.` and exit 1, instead of silently ignoring them (for example `rationguard check --file=x --cli=claude` or `rationguard list --cli=goose`). The accepted flags per command live in one `COMMAND_FLAGS` table that a test keeps in sync with what each command handler reads, so a new flag cannot be parsed-but-dropped again; `--help` is accepted everywhere and correct invocations are unchanged (#525).
 
+### Changed
+
+- The coverage gate (`npm run test:coverage`) now reports every compiled module under `dist/` whether or not a test loaded it (`--test-coverage-include-all`), so a module that drops out of the report — as `dist/cli.js` would if the CLI tests stopped passing their environment (and Node's `NODE_V8_COVERAGE` coverage directory) on to the spawned CLI — counts as 0% and fails the gate instead of vanishing from it. Measured coverage and the 99/95/100 thresholds are unchanged (#566).
+
 ### Fixed
 
 - `watch --log-format=json` now reports `reason: "session_not_found"`, not `tmux_error`, when the tmux fallback fails because the server socket does not exist (`error connecting to <socket> (No such file or directory)`); other connection errors such as permission denied stay `tmux_error` (#547).
