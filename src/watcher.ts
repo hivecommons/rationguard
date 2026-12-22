@@ -9,7 +9,7 @@ import { logEvent } from './diagnostics.js';
 import { getAllExcuses } from './excuses.js';
 import { sanitizeForTerminal, stripTerminalEscapes } from './sanitize.js';
 import type { Excuse, CheckResult, MatchResult } from './types.js';
-import type { PlukEvent, PlukEventType, Subscriber, WatchOptions } from '@hivecommons/pluk';
+import type { PlukEvent, PlukEventType, Subscriber, WatchOptions, WatchHandle as PlukWatchHandle, WatchStats as PlukWatchStats } from '@hivecommons/pluk';
 
 const RAW_OUTPUT_BUFFER_MAX_LINES = 20;
 const RAW_OUTPUT_FLUSH_MS = 2_000;
@@ -198,13 +198,35 @@ export function emptyWatcherStats(): WatcherStats {
   };
 }
 
+/**
+ * Why pluk reported a pattern-set warning through `WatchOptions.onWarn`, as a
+ * closed set so the `pattern_warn` event's JSON field stays bounded. The
+ * warning text itself can quote pattern content (regex compile errors name
+ * the broken expression), so it is never logged verbatim — only the slug is.
+ */
+export type PatternWarnReason = 'invalid_pattern' | 'patterns_fallback' | 'unrecognized';
+
+/**
+ * Collapse a pluk onWarn message into one of the {@link PatternWarnReason}
+ * slugs. pluk currently warns "… is not a valid regular expression (…);
+ * detector disabled" for an unparsable pattern and "patterns-dir … has no
+ * readable <cli>.patterns; …" for a fallback to the bundled set; anything
+ * else (a future pluk message shape) maps to `unrecognized` rather than
+ * being passed through.
+ */
+export function patternWarnReason(msg: string): PatternWarnReason {
+  if (/not a valid regular expression/.test(msg)) return 'invalid_pattern';
+  if (/^patterns-dir /.test(msg)) return 'patterns_fallback';
+  return 'unrecognized';
+}
+
 export class Watcher extends EventEmitter {
   private excuses: Excuse[];
   private opts: WatcherOptions;
   private buffer: string[] = [];
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private subscriber: Subscriber | null = null;
-  private watchHandle: { stop: () => void } | null = null;
+  private watchHandle: PlukWatchHandle | null = null;
   private verbose: boolean;
   private flushCount = 0;
   private rebuttalCooldowns: Map<string, number> = new Map();
@@ -237,9 +259,20 @@ export class Watcher extends EventEmitter {
     return sanitizeForTerminal(String(value ?? ''));
   }
 
-  /** Snapshot of bounded counters since the watcher started (see WatcherStats). */
-  stats(): WatcherStats {
-    return { ...this.stats_ };
+  /**
+   * Snapshot of bounded counters since the watcher started (see WatcherStats).
+   * In `--mode=watch` the pluk classifier's own health counters
+   * (PlukWatchStats: `linesSeen`, `classifyErrors`, `inputErrors`,
+   * `emitErrors`, …) are merged in, so a diagnostics line shows why pluk is
+   * quiet (classifier or input failures) alongside rationguard's counters.
+   * Subscribe mode is unchanged: with no watch handle there are no pluk
+   * counters to read, so the snapshot carries only WatcherStats.
+   */
+  stats(): WatcherStats & Partial<PlukWatchStats> {
+    return {
+      ...this.stats_,
+      ...(this.watchHandle ? this.watchHandle.stats() : {}),
+    };
   }
 
   async start(): Promise<void> {
@@ -267,9 +300,27 @@ export class Watcher extends EventEmitter {
         cli: this.opts.cli ?? 'claude',
         patternsDir: this.opts.patternsDir,
         includeRaw: true,
+        onWarn: (msg: string) => this.handlePatternWarn(msg),
         onEvent: (event: PlukEvent) => this.handleEvent(event),
       });
     }
+  }
+
+  /**
+   * pluk reports a degraded pattern set — an invalid regex that disabled a
+   * detector, or a fallback to the bundled patterns — through onWarn with a
+   * human-readable message. Collapse it to a bounded `pattern_warn` event
+   * (cli + reason slug, never the message) so a degraded classifier is
+   * visible under `--log-format=json` instead of silently degrading.
+   */
+  private handlePatternWarn(msg: string): void {
+    const reason = patternWarnReason(msg);
+    const cli = this.opts.cli ?? 'claude';
+    logEvent(
+      'pattern_warn',
+      { cli, reason },
+      `rationguard: pluk pattern warning for ${cli} (${reason}); the pattern set is degraded, see the runbook`,
+    );
   }
 
   stop(): void {

@@ -6,6 +6,10 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- `watch --mode=watch --diagnostics` now merges the bundled pluk classifier's own health counters (`linesSeen`, `classifyErrors`, `inputErrors`, `emitErrors`, `eventsEmitted`, `framesPolled`, `captureFailures`, `eventsFiltered`) into each diagnostics line, so a watch session that sees no input, drops lines in classification, or loses events to a throwing handler is distinguishable from a quiet agent instead of showing only `flushCount` frozen at 0. `--mode=subscribe` output is unchanged (#562).
+
+- `watch --mode=watch` now forwards pluk's pattern-set warnings to the stderr event channel as a bounded `pattern_warn` event (`cli` plus a `reason` of `invalid_pattern`, `patterns_fallback` or `unrecognized` — never the warning text, which can quote pattern content), so a degraded or fallback pattern set is visible under `--log-format=json` and in runbook greps instead of silently degrading detection (#562).
+
 - `watch --diagnostics` now breaks `rebuttalSuppressed` down by skip path with five fixed counters (`rebuttalSuppressedQuietPeriod`, `rebuttalSuppressedCooldown`, `rebuttalSuppressedDuplicate`, `rebuttalSuppressedLowConfidence`, `rebuttalSuppressedProjectLocal`) that always sum to it, so an operator can tell burst suppression from excuses that can never be auto-sent without restarting under `--verbose`. `rebuttalSuppressed` is unchanged (#556).
 
 - `watch --log-format=json` now adds a bounded `reason` (`tmux_not_found`, `session_not_found` or `tmux_error`) to `rebuttal_delivery` events with `delivery: "failed"`, so a lost rebuttal can be attributed without rerunning under `--verbose`. The reason is classified from the tmux error and never copies its text; `pluk` and `tmux` events are unchanged (#540).
