@@ -135,6 +135,30 @@ jobs:
           npx --no-install rationguard sessions --json --run-dir="$(mktemp -d)" | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8"));if(!Array.isArray(r)||r.length!==0)process.exit(1)'
           node --input-type=module -e 'import {resolvePlukSendBin} from "@hivecommons/rationguard/dist/watcher.js";import fs from "node:fs";import path from "node:path";const p=resolvePlukSendBin();if(!p.endsWith(path.join("node_modules",".bin","pluk-send"))||!fs.existsSync(p)){console.error("pluk-send not pinned to the installed @hivecommons/pluk: "+p);process.exit(1)}'
 
+  watch-attach-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install tmux
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y tmux
+
+      - run: npm run build
+
+      - name: Watch/attach end-to-end test against a real tmux server
+        run: .github/scripts/e2e-tmux.sh
+
   changelog-guard:
     if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'skip-changelog')
     runs-on: ubuntu-latest

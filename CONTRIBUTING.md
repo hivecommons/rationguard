@@ -54,6 +54,23 @@ The summary script (`.github/scripts/mutation-summary.cjs`) renders
 `reports/mutation/mutation.json` as the job summary / sticky PR comment used by
 the advisory mutation workflow, and always exits 0.
 
+CI also runs a real-tmux end-to-end job (`watch-attach-e2e`) for the watch and
+attach paths, which the stub-based unit suite cannot cover alone: it installs
+tmux on the runner and runs `.github/scripts/e2e-tmux.sh` against a private
+tmux server (its socket lives in an isolated `TMUX_TMPDIR`, so an ambient
+server is never touched). The script checks that watch detects a phrase
+streamed by a real pane through the pinned pluk pipe-pane wiring and delivers
+the rebuttal via pluk-send, that the tmux send-keys fallback lands the
+rebuttal in the real pane when pluk-send fails, and that attach creates the
+session, wires the pipe-pane, spawns the watcher and shuts down cleanly on
+SIGINT. It is the job's script rather than part of `npm test`, which stays
+stub-based and tmux-free; to run it locally you need tmux and a build first:
+
+```bash
+npm run build
+.github/scripts/e2e-tmux.sh
+```
+
 CI additionally runs a workflow regression suite (`.github/tests/*.test.cjs`)
 that executes the real `run:` scripts from the release, publish, changelog-guard
 and tarball-guard workflows against fixture repositories, and checks that every
