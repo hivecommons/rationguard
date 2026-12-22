@@ -38,7 +38,7 @@ export const KNOWN_FLAGS = new Set([
 // cmd* function actually reads, so the table cannot drift from the code.
 export const COMMAND_FLAGS = {
   check: ['file', 'fail-on-match', 'json', 'log-format'],
-  attach: ['cli', 'rebuttal', 'dangerous', 'dir', 'no-open', 'verbose', 'command', 'no-raw', 'cli-args', 'rationguard-bin', 'run-dir'],
+  attach: ['cli', 'rebuttal', 'dangerous', 'dir', 'no-open', 'verbose', 'command', 'no-raw', 'cli-args', 'rationguard-bin', 'run-dir', 'log-format', 'diagnostics'],
   watch: ['cli', 'mode', 'rebuttal', 'run-dir', 'patterns-dir', 'json', 'verbose', 'log-format', 'diagnostics'],
   sessions: ['run-dir', 'json'],
   prompt: ['format'],

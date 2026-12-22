@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { COMMAND_FLAGS, KNOWN_FLAGS } from './flags.js';
+import { COMMAND_FLAGS, KNOWN_FLAGS, parseFlags } from './flags.js';
 
 // End-to-end tests: run the compiled CLI as a subprocess with HOME and cwd
 // sandboxed so sightings/custom-excuse stores never touch real state.
@@ -902,8 +902,16 @@ describe('add', () => {
     assert.match(stripAnsi(run(['watch', 'sess', '--mode']).stderr), /bare --mode/);
   });
 
+  it('rejects an invalid --log-format in watch and attach', () => {
+    for (const cmd of ['watch', 'attach']) {
+      const res = run([cmd, 'sess', '--log-format=xml']);
+      assert.strictEqual(res.status, 1);
+      assert.match(stripAnsi(res.stderr), /Unknown --log-format "xml"\. Valid values: text, json\./);
+    }
+  });
+
   it('rejects --diagnostics values that overflow the timer', () => {
-    for (const cmd of ['watch']) {
+    for (const cmd of ['watch', 'attach']) {
       const overflow1 = run([cmd, 'sess', '--diagnostics=3000000']);
       assert.strictEqual(overflow1.status, 1);
       assert.match(stripAnsi(overflow1.stderr), /Error: --diagnostics "3000000" must be a number of seconds between 1 and 2147483\.647\./);
@@ -916,7 +924,7 @@ describe('add', () => {
   });
 
   it('rejects --diagnostics values below one second', () => {
-    for (const cmd of ['watch']) {
+    for (const cmd of ['watch', 'attach']) {
       for (const v of ['0.0001', '0.5', '0.999']) {
         const res = run([cmd, 'sess', `--diagnostics=${v}`]);
         assert.strictEqual(res.status, 1, v);
@@ -1135,6 +1143,19 @@ describe('sessions', () => {
 });
 
 describe('watch and attach argument validation', () => {
+  // #563: attach composes --diagnostics/--log-format into the
+  // --rationguard-bin command ahead of `watch <session>`, so the watcher is
+  // started with flags before the subcommand. Pin that parseFlags accepts
+  // that ordering (and rejects nothing in it) — if it ever stops, the
+  // spawned watcher would exit with "Unsupported flag" instead of observing.
+  it('parseFlags accepts watcher flags before the subcommand', () => {
+    const parsed = parseFlags(['--diagnostics=30', '--log-format=json', 'watch', 'my-session']);
+    assert.strictEqual(parsed.command, 'watch');
+    assert.deepStrictEqual(parsed.positional, ['my-session']);
+    assert.strictEqual(parsed.flags['diagnostics'], '30');
+    assert.strictEqual(parsed.flags['log-format'], 'json');
+  });
+
   it('watch exits 1 without a session name', () => {
     const res = run(['watch']);
     assert.strictEqual(res.status, 1);
@@ -2284,6 +2305,82 @@ describe('attach (stubbed pluk toolchain)', () => {
     // codex's dangerous flag is --full-auto; it must not appear without --dangerous.
     assert.doesNotMatch(log, /--full-auto/);
     assert.match(log, new RegExp(`rationguard watch ${session} --run-dir=${runDir} --cli=codex --rebuttal=log --verbose`));
+  });
+
+  // #563: attach could not enable --diagnostics or --log-format on the
+  // watcher it spawns. pluk's AttachOptions has no extra-args field, so the
+  // validated flags are composed into the --rationguard-bin command pluk
+  // splits into shell words ahead of `watch <session>`.
+  it('forwards --diagnostics and --log-format to the spawned watcher', () => {
+    const session = 'attach-watcher-flags';
+    const attachDir = path.join(sandbox, 'attach-watcher-flag-stubs');
+    const binDir = path.join(attachDir, 'bin');
+    const runDir = path.join(attachDir, 'run');
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.mkdirSync(runDir, { recursive: true });
+    const stubLog = path.join(attachDir, 'stub.log');
+
+    const stubs: Record<string, string> = {
+      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+      pluk: '#!/bin/sh\nexit 0\n',
+      pgrep: '#!/bin/sh\nexit 1\n',
+      rationguard: '#!/bin/sh\necho "rationguard $*" >> "$STUB_LOG"\nexit 0\n',
+    };
+    for (const [name, body] of Object.entries(stubs)) {
+      const p = path.join(binDir, name);
+      fs.writeFileSync(p, body);
+      fs.chmodSync(p, 0o755);
+    }
+
+    const res = run(
+      ['attach', session, '--no-open', '--cli=claude', '--diagnostics=30', '--log-format=json', `--dir=${projectDir}`, `--run-dir=${runDir}`],
+      undefined,
+      { PATH: `${binDir}:${process.env['PATH'] ?? ''}`, STUB_LOG: stubLog, PLUK_RATIONGUARD_BIN: 'rationguard' },
+    );
+
+    assert.strictEqual(res.status, 0, `stderr: ${res.stderr}`);
+    // The flags must land between the bin and `watch` — the position
+    // parseFlags accepts them in — and must not be dropped or reordered
+    // into pluk's own fixed arguments.
+    assert.match(
+      fs.readFileSync(stubLog, 'utf-8'),
+      new RegExp(`rationguard --diagnostics=30 --log-format=json watch ${session} --run-dir=${runDir} --cli=claude --rebuttal=log`),
+    );
+  });
+
+  it('keeps a bare --diagnostics bare for the spawned watcher (60s default)', () => {
+    const session = 'attach-watcher-bare';
+    const attachDir = path.join(sandbox, 'attach-watcher-bare-stubs');
+    const binDir = path.join(attachDir, 'bin');
+    const runDir = path.join(attachDir, 'run');
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.mkdirSync(runDir, { recursive: true });
+    const stubLog = path.join(attachDir, 'stub.log');
+
+    const stubs: Record<string, string> = {
+      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+      pluk: '#!/bin/sh\nexit 0\n',
+      pgrep: '#!/bin/sh\nexit 1\n',
+      rationguard: '#!/bin/sh\necho "rationguard $*" >> "$STUB_LOG"\nexit 0\n',
+    };
+    for (const [name, body] of Object.entries(stubs)) {
+      const p = path.join(binDir, name);
+      fs.writeFileSync(p, body);
+      fs.chmodSync(p, 0o755);
+    }
+
+    const res = run(
+      ['attach', session, '--no-open', '--cli=claude', '--diagnostics', `--dir=${projectDir}`, `--run-dir=${runDir}`],
+      undefined,
+      { PATH: `${binDir}:${process.env['PATH'] ?? ''}`, STUB_LOG: stubLog, PLUK_RATIONGUARD_BIN: 'rationguard' },
+    );
+
+    assert.strictEqual(res.status, 0, `stderr: ${res.stderr}`);
+    const log = fs.readFileSync(stubLog, 'utf-8');
+    assert.match(log, new RegExp(`rationguard --diagnostics watch ${session} --run-dir=${runDir}`));
+    assert.doesNotMatch(log, /--diagnostics=true/);
+    // No --log-format given: the watcher keeps its text default.
+    assert.doesNotMatch(log, /--log-format/);
   });
 
   describe('rationguard command (#284)', () => {

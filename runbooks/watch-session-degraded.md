@@ -21,6 +21,13 @@ goes to stderr, never stdout:
 rationguard watch <session> --diagnostics=30 --verbose
 ```
 
+For a session you are about to start (or are willing to restart) with
+`attach`, pass the flag at launch instead — `rationguard attach <session> --diagnostics=30` —
+so the watcher pluk spawns carries diagnostics from the start and its counters
+are the ones that matter (the ones attached to the rebuttal-sending process).
+An already-running attach-launched watcher still needs the restart or second
+watcher above.
+
 Read the counters in each `rationguard_diagnostics` line. In `--mode=watch`
 the line also carries the `@hivecommons/pluk` classifier's own health
 counters (they never appear in `--mode=subscribe`, where pluk only relays

@@ -53,6 +53,8 @@ ${ANSI_BOLD}QUICK START${ANSI_RESET}
     --cli-args="<args>"                Extra arguments passed to the agent CLI
     --rationguard-bin=<cmd>            Override the rationguard command pluk launches (default: this executable; also PLUK_RATIONGUARD_BIN)
     --run-dir=/var/run/pluk            Pluk run directory
+    --log-format=json                  Log the spawned watcher's rebuttal delivery events as JSON lines on stderr
+    --diagnostics[=secs]               Periodic bounded health summary from the spawned watcher on stderr (default 60s)
 
 ${ANSI_BOLD}USAGE${ANSI_RESET}
 
@@ -374,6 +376,8 @@ function cmdAttach(positional: string[], flags: Record<string, string>): void {
   requirePathFlag('command', flags['command']);
   requireValueFlag('cli-args', flags['cli-args']);
   requireValueFlag('rationguard-bin', flags['rationguard-bin']);
+  requireDiagnosticsSeconds('diagnostics', flags['diagnostics']);
+  requireOneOf('log-format', flags['log-format'], ['text', 'json'], 'Valid values');
 
   // Default to the running process: otherwise pluk re-resolves `rationguard`
   // on PATH and throws when run via npx, `node dist/cli.js` or node_modules/.bin.
@@ -381,7 +385,22 @@ function cmdAttach(positional: string[], flags: Record<string, string>): void {
   // pluk would trim it and fall back to the same PATH lookup.
   const flagBin = flags['rationguard-bin']?.trim();
   const envBin = process.env['PLUK_RATIONGUARD_BIN']?.trim();
-  const rationguardBin = flagBin || envBin || selfCommand();
+  // #563: pluk's attach() spawns the watcher with a fixed argument list and
+  // AttachOptions (through 0.13.0) has no field for extra rationguard
+  // arguments. It does split the resolved --rationguard-bin into shell words
+  // ahead of `watch <session>`, though, so watcher flags composed into that
+  // string reach the spawned watcher: parseFlags accepts flags before the
+  // subcommand, `watch` allows both (COMMAND_FLAGS), and cmdWatch re-validates
+  // them on the way in. A bare --diagnostics keeps its bare form so the
+  // watcher applies its 60s default.
+  const watcherFlagArgs: string[] = [];
+  if (flags['diagnostics'] !== undefined) {
+    watcherFlagArgs.push(flags['diagnostics'] === 'true' ? '--diagnostics' : `--diagnostics=${flags['diagnostics']}`);
+  }
+  if (flags['log-format'] !== undefined) {
+    watcherFlagArgs.push(`--log-format=${flags['log-format']}`);
+  }
+  const rationguardBin = [flagBin || envBin || selfCommand(), ...watcherFlagArgs].join(' ');
 
   attach({
     session,

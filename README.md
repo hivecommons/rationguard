@@ -117,6 +117,11 @@ rationguard attach my-agent --cli=claude --no-raw
 - `--rationguard-bin=<cmd>` — override the rationguard command pluk launches
   (defaults to the running executable; `PLUK_RATIONGUARD_BIN` is honoured when
   the flag is absent).
+- `--diagnostics[=<seconds>]` — enable the spawned watcher's periodic health
+  summary (the same opt-in, local-only counters `watch --diagnostics` prints;
+  default 60s).
+- `--log-format=json` — emit the spawned watcher's rebuttal delivery events as
+  bounded JSON lines on stderr.
 
 ### `--dangerous` flag
 
@@ -171,7 +176,7 @@ store cannot be written. Library users can pass
 `check(text, config, { onEvent })` to receive the bare match events
 (`event`, `category`, `confidence`, `matched`) and feed their own counters.
 
-Add `--diagnostics` (or `--diagnostics=<seconds>`, a number from 1 to 2147483.647; anything else is rejected) to `watch` for opt-in,
+Add `--diagnostics` (or `--diagnostics=<seconds>`, a number from 1 to 2147483.647; anything else is rejected) to `watch` — or to `attach`, which forwards it to the watcher it spawns — for opt-in,
 local-only health visibility on a long-running session: a bounded JSON
 summary (flush/match/rebuttal counts, with suppressed rebuttals broken down
 by skip reason) is printed to stderr on a fixed
