@@ -466,8 +466,9 @@ function cmdAttach(positional: string[], flags: Record<string, string>): void {
   const flagBin = flags['rationguard-bin']?.trim();
   const envBin = process.env['PLUK_RATIONGUARD_BIN']?.trim();
   // #563: pluk's attach() spawns the watcher with a fixed argument list and
-  // AttachOptions (through 0.13.0) has no field for extra rationguard
-  // arguments. It does split the resolved --rationguard-bin into shell words
+  // AttachOptions has no field for extra rationguard arguments — not in the
+  // @hivecommons/pluk 0.12.0 package-lock.json locks, nor through the latest
+  // 0.13.0. It does split the resolved --rationguard-bin into shell words
   // ahead of `watch <session>`, though, so watcher flags composed into that
   // string reach the spawned watcher: parseFlags accepts flags before the
   // subcommand, `watch` allows both (COMMAND_FLAGS), and cmdWatch re-validates
