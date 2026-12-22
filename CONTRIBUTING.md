@@ -58,7 +58,8 @@ CI additionally runs a workflow regression suite (`.github/tests/*.test.cjs`)
 that executes the real `run:` scripts from the release, publish, changelog-guard
 and tarball-guard workflows against fixture repositories, and checks that every
 workflow pins `uses:` to a commented commit SHA, declares a top-level
-`permissions:` block and bounds runner jobs with `timeout-minutes`. It also
+`permissions:` block and bounds runner jobs with `timeout-minutes`, and that the CI
+build-and-test matrix keeps exercising macOS alongside Linux. It also
 pins the issue forms under `.github/ISSUE_TEMPLATE/` to the CLI surface: the
 subcommand and `--cli` dropdowns are checked against `src/cli.ts`, the excuse
 category dropdown against `ExcuseCategory` in `src/types.ts`, and the linked

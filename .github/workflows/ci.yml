@@ -17,12 +17,19 @@ concurrency:
 
 jobs:
   build-and-test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
         node-version: [20, 22, 24, 26]
+        os: [ubuntu-latest]
+        include:
+          # macOS is a documented target (the README attach flow opens an
+          # iTerm2/Terminal.app window); one entry keeps runner cost bounded
+          # while lint/build/test and both smoke tests run there too (#561).
+          - os: macos-latest
+            node-version: 24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -53,7 +60,7 @@ jobs:
           fi
 
       - name: Coverage gate
-        if: matrix.node-version == 24
+        if: matrix.node-version == 24 && runner.os == 'Linux'
         run: npm run test:coverage
 
       - name: CLI smoke test
