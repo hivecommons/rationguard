@@ -6,6 +6,14 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- Every structured stderr event (`rebuttal_delivery`, `store_read_failed`, `store_entries_dropped`, `store_preserved`, `store_preserve_failed`, `store_lock_timeout`, `sighting_record_failed`, `pattern_warn`) now carries a closed-set `level` — `info` for a delivered rebuttal, `warn` for a lost rebuttal, store damage or a degraded pattern set — and the schema marker `rationguard_event: 1`, mirroring `rationguard_diagnostics: 1`, on both `watch` and `check --log-format=json` (whose `match` lines now carry `level: info`, the marker and a `timestamp` too), so `--log-format=json` consumers can filter warnings without hardcoding an event-name list and evolve the line shape later without breaking line-oriented parsers. Event names and every other field are unchanged (#564).
+
+- `watch --mode=watch --diagnostics` now merges the bundled pluk classifier's own health counters (`linesSeen`, `classifyErrors`, `inputErrors`, `emitErrors`, `eventsEmitted`, `framesPolled`, `captureFailures`, `eventsFiltered`) into each diagnostics line, so a watch session that sees no input, drops lines in classification, or loses events to a throwing handler is distinguishable from a quiet agent instead of showing only `flushCount` frozen at 0. `--mode=subscribe` output is unchanged (#562).
+
+- `watch --mode=watch` now forwards pluk's pattern-set warnings to the stderr event channel as a bounded `pattern_warn` event (`cli` plus a `reason` of `invalid_pattern`, `patterns_fallback` or `unrecognized` — never the warning text, which can quote pattern content), so a degraded or fallback pattern set is visible under `--log-format=json` and in runbook greps instead of silently degrading detection (#562).
+
+- `attach` now accepts `--diagnostics[=<seconds>]` and `--log-format=json` and forwards them to the watcher it spawns, so the quick-start session can observe its own health instead of restarting (or running a second watcher) to get counters. The flags are validated up front, composed into the command pluk launches ahead of `watch <session>`, and re-validated by the spawned watcher; values and defaults match `watch`, whitespace-padded values such as `--diagnostics=" 30"` are rejected by `watch` and `attach` alike (`watch` silently accepted them before), and re-attaching — with different flags or none — still replaces the session's previous watcher instead of leaving two on the same session. A re-attach that fails validation (a `--dir` that is not a directory, a `--rationguard-bin` whose first word does not resolve) now fails before the replacement, with pluk's own error, so the previous watcher keeps running (#563).
+
 - `watch --diagnostics` now breaks `rebuttalSuppressed` down by skip path with five fixed counters (`rebuttalSuppressedQuietPeriod`, `rebuttalSuppressedCooldown`, `rebuttalSuppressedDuplicate`, `rebuttalSuppressedLowConfidence`, `rebuttalSuppressedProjectLocal`) that always sum to it, so an operator can tell burst suppression from excuses that can never be auto-sent without restarting under `--verbose`. `rebuttalSuppressed` is unchanged (#556).
 
 - `watch --log-format=json` now adds a bounded `reason` (`tmux_not_found`, `session_not_found` or `tmux_error`) to `rebuttal_delivery` events with `delivery: "failed"`, so a lost rebuttal can be attributed without rerunning under `--verbose`. The reason is classified from the tmux error and never copies its text; `pluk` and `tmux` events are unchanged (#540).
@@ -13,6 +21,10 @@ All notable changes to this project are documented in this file.
 - `--cli=bob` (IBM Bob Shell) is now accepted by `attach` and `watch`, with `--dangerous` mapping to `--approval-mode yolo`, by bumping the bundled `@hivecommons/pluk` from 0.11.0 to 0.12.0 (#535). `--help`, the README, the ROADMAP supported-CLI matrix, the bug-report form and the npm keywords list `bob` alongside the other CLIs.
 
 - Every explicit command (`check`, `attach`, `watch`, `sessions`/`ls`, `prompt`, `add`, `list`, `sightings`) now rejects flags it does not read with `Error: Unsupported flag --<flag> for <command>. See rationguard --help.` and exit 1, instead of silently ignoring them (for example `rationguard check --file=x --cli=claude` or `rationguard list --cli=goose`). The accepted flags per command live in one `COMMAND_FLAGS` table that a test keeps in sync with what each command handler reads, so a new flag cannot be parsed-but-dropped again; `--help` is accepted everywhere and correct invocations are unchanged (#525).
+
+### Changed
+
+- The coverage gate (`npm run test:coverage`) now reports every compiled module under `dist/` whether or not a test loaded it (`--test-coverage-include-all`), so a module that drops out of the report — as `dist/cli.js` would if the CLI tests stopped passing their environment (and Node's `NODE_V8_COVERAGE` coverage directory) on to the spawned CLI — counts as 0% and fails the gate instead of vanishing from it. Measured coverage and the 99/95/100 thresholds are unchanged (#566).
 
 ### Fixed
 

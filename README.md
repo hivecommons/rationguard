@@ -116,7 +116,15 @@ rationguard attach my-agent --cli=claude --no-raw
   `--include-raw` from the internal `pluk watch` invocation).
 - `--rationguard-bin=<cmd>` — override the rationguard command pluk launches
   (defaults to the running executable; `PLUK_RATIONGUARD_BIN` is honoured when
-  the flag is absent).
+  the flag is absent). A multi-word `<cmd>` is split into shell words; when
+  `--diagnostics` or `--log-format` is given, those flags are appended after
+  the bin's words and ahead of `watch <session>`, so a wrapper `<cmd>` sees
+  them as its own trailing arguments.
+- `--diagnostics[=<seconds>]` — enable the spawned watcher's periodic health
+  summary (the same opt-in, local-only counters `watch --diagnostics` prints;
+  default 60s).
+- `--log-format=json` — emit the spawned watcher's rebuttal delivery events as
+  bounded JSON lines on stderr.
 
 ### `--dangerous` flag
 
@@ -158,16 +166,20 @@ to override pluk's CLI pattern directory (applies only with `--mode=watch`;
 `--patterns-dir` is ignored, with a warning, in the default
 `--mode=subscribe`; `--cli` is accepted there without a warning). A pluk-send failure that falls
 back to tmux is always logged as one line; add `--log-format=json` to emit
-bounded JSON lines (`event`, `session`, `delivery`, `timestamp`) on stderr
-instead; a `failed` delivery also carries a `reason` (`tmux_not_found`,
-`session_not_found` or `tmux_error`).
+bounded JSON lines (`rationguard_event`, `event`, `level`, `session`,
+`delivery`, `timestamp`) on stderr instead; `level` is `info` for a delivered
+rebuttal and `warn` for a lost one, and a `failed` delivery also carries a
+`reason` (`tmux_not_found`, `session_not_found` or `tmux_error`).
 
 `check --log-format=json` likewise writes one bounded JSON line per match to
-stderr (`event`, `category`, `confidence`, `matched` count; never the text).
-Library users can pass `check(text, config, { onEvent })` to receive the same
-events and feed their own counters.
+stderr (`rationguard_event`, `event`, `level` (`info`), `category`,
+`confidence`, `matched` count, `timestamp`; never the text), and a
+`sighting_record_failed` line at `level` `warn` when the learned-excuses
+store cannot be written. Library users can pass
+`check(text, config, { onEvent })` to receive the bare match events
+(`event`, `category`, `confidence`, `matched`) and feed their own counters.
 
-Add `--diagnostics` (or `--diagnostics=<seconds>`, a number from 1 to 2147483.647; anything else is rejected) to `watch` for opt-in,
+Add `--diagnostics` (or `--diagnostics=<seconds>`, a number from 1 to 2147483.647; anything else is rejected) to `watch` — or to `attach`, which forwards it to the watcher it spawns — for opt-in,
 local-only health visibility on a long-running session: a bounded JSON
 summary (flush/match/rebuttal counts, with suppressed rebuttals broken down
 by skip reason) is printed to stderr on a fixed

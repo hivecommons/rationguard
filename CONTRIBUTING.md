@@ -41,6 +41,23 @@ on top of `npm test`. Check it locally before pushing:
 npm run test:coverage
 ```
 
+The gate measures every compiled module under `dist/`, loaded or not:
+`--test-coverage-include-all` reports never-loaded modules as 0% coverage, so
+a module no test executes fails the gate instead of silently vanishing from
+the report.
+
+`dist/cli.js` is never imported in-process — `src/cli.test.ts` runs the CLI as
+subprocesses — yet its execution counts. Node's test runner collects coverage
+through the `NODE_V8_COVERAGE` directory it sets in every test-file process,
+and the spawn helpers pass `...process.env` on to the CLI, so each subprocess
+writes V8 coverage into the same directory the runner aggregates. Keep that
+env inheritance when adding spawn helpers: building a minimal env for the
+child drops the CLI's coverage (the 0% fallback above then fails the gate
+loudly, which is the point).
+
+`--test-coverage-include-all` requires Node >= 24.23; CI enforces the gate on
+the Node 24 matrix leg.
+
 An advisory mutation-testing report (Stryker, configured in
 `stryker.config.json`) shows which mutants the tests do not catch, which line
 coverage alone cannot. It is report-only and never blocks CI. Run it locally with:
@@ -53,6 +70,23 @@ npm run test:mutation:summary   # Markdown score + surviving mutants per file
 The summary script (`.github/scripts/mutation-summary.cjs`) renders
 `reports/mutation/mutation.json` as the job summary / sticky PR comment used by
 the advisory mutation workflow, and always exits 0.
+
+CI also runs a real-tmux end-to-end job (`watch-attach-e2e`) for the watch and
+attach paths, which the stub-based unit suite cannot cover alone: it installs
+tmux on the runner and runs `.github/scripts/e2e-tmux.sh` against a private
+tmux server (its socket lives in an isolated `TMUX_TMPDIR`, so an ambient
+server is never touched). The script checks that watch detects a phrase
+streamed by a real pane through the pinned pluk pipe-pane wiring and delivers
+the rebuttal via pluk-send, that the tmux send-keys fallback lands the
+rebuttal in the real pane when pluk-send fails, and that attach creates the
+session, wires the pipe-pane, spawns the watcher and shuts down cleanly on
+SIGINT. It is the job's script rather than part of `npm test`, which stays
+stub-based and tmux-free; to run it locally you need tmux and a build first:
+
+```bash
+npm run build
+.github/scripts/e2e-tmux.sh
+```
 
 CI additionally runs a workflow regression suite (`.github/tests/*.test.cjs`)
 that executes the real `run:` scripts from the release, publish, changelog-guard

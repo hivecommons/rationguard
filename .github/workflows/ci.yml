@@ -81,6 +81,42 @@ jobs:
           set -e
           [ "$rc" -eq 1 ] || { echo "expected exit 1 on usage error, got $rc"; exit 1; }
 
+      - name: pluk-send delivery smoke test
+        run: |
+          set -euo pipefail
+          # Execute the real pluk-send shipped by the installed @hivecommons/pluk
+          # with the exact argument shape sendRebuttal() builds in src/watcher.ts
+          # and prove the text reaches a live tmux pane. The unit suite only ever
+          # runs a stub that accepts anything, so without this step a flag rename
+          # in @hivecommons/pluk would silently break every rebuttal delivery
+          # (hivecommons/rationguard#560).
+          bin="$(node --input-type=module -e 'import { resolvePlukSendBin } from "./dist/watcher.js"; process.stdout.write(resolvePlukSendBin())')"
+          if [ ! -x "$bin" ] && ! command -v "$bin" >/dev/null 2>&1; then
+            echo "::error::pluk-send not found or not executable: $bin"
+            exit 1
+          fi
+          session="rg-pluk-send-$RANDOM"
+          tmux new-session -d -s "$session" sleep 60
+          trap 'tmux kill-session -t "=$session" 2>/dev/null || true' EXIT
+          probe="rationguard pluk-send probe $RANDOM"
+          # Same argv sendRebuttal builds: one --session=, one --text=, --enter.
+          "$bin" "--session=$session" "--text=$probe" --enter
+          pane="$(tmux capture-pane -p -t "=$session:")"
+          if ! grep -F "$probe" <<<"$pane"; then
+            echo "::error::probe text never reached the tmux pane; pluk-send exited 0 without delivering"
+            exit 1
+          fi
+          # Delivery failure must be loud: a pluk-send that exits 0 without
+          # delivering (or a stub that accepts anything) fails this step.
+          set +e
+          "$bin" "--session=${session}-gone" "--text=$probe" --enter >/dev/null 2>&1
+          rc=$?
+          set -e
+          if [ "$rc" -eq 0 ]; then
+            echo "::error::pluk-send exited 0 sending to a nonexistent session"
+            exit 1
+          fi
+
       - name: Packed tarball smoke test
         run: |
           set -euo pipefail
@@ -105,6 +141,30 @@ jobs:
           [ "$rc" -eq 1 ] || { echo "expected exit 1 on usage error, got $rc"; exit 1; }
           npx --no-install rationguard sessions --json --run-dir="$(mktemp -d)" | node -e 'const r=JSON.parse(require("fs").readFileSync(0,"utf8"));if(!Array.isArray(r)||r.length!==0)process.exit(1)'
           node --input-type=module -e 'import {resolvePlukSendBin} from "@hivecommons/rationguard/dist/watcher.js";import fs from "node:fs";import path from "node:path";const p=resolvePlukSendBin();if(!p.endsWith(path.join("node_modules",".bin","pluk-send"))||!fs.existsSync(p)){console.error("pluk-send not pinned to the installed @hivecommons/pluk: "+p);process.exit(1)}'
+
+  watch-attach-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+
+      - run: npm ci
+
+      - name: Install tmux
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y tmux
+
+      - run: npm run build
+
+      - name: Watch/attach end-to-end test against a real tmux server
+        run: .github/scripts/e2e-tmux.sh
 
   changelog-guard:
     if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'skip-changelog')

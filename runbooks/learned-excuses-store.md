@@ -19,12 +19,12 @@ empty state, which makes the loss permanent unless a copy was kept.
 
 - `rationguard sightings --json` prints `[]` although sightings were recorded.
 - Stderr carries a `store_read_failed` event
-  (`{"event":"store_read_failed","filePath":...,"reason":"EACCES"}`;
+  (`{"rationguard_event":1,"event":"store_read_failed","level":"warn","filePath":...,"reason":"EACCES"}`;
   `grep store_read_failed` in logs). The file exists but could not be read
   (`EACCES`, `EISDIR`, `EIO`, or `error`) and was treated as empty. A missing
   file stays silent: that is the normal first-run state.
 - Stderr carries a `store_entries_dropped` event
-  (`{"event":"store_entries_dropped","filePath":...,"dropped":1,"kept":4}`;
+  (`{"rationguard_event":1,"event":"store_entries_dropped","level":"warn","filePath":...,"dropped":1,"kept":4}`;
   `grep store_entries_dropped` in logs). Some entries had an unexpected shape
   and were ignored; the next write removes them from the file, but first
   copies the original to `<name>.dropped-<timestamp>.json` next to the store
@@ -87,7 +87,7 @@ empty state, which makes the loss permanent unless a copy was kept.
 2. If the file was invalid JSON or had the wrong shape, it is preserved
    automatically as `<name>.corrupt-<timestamp>.json` next to the store and
    detection continues with an empty store. Stderr gets one JSON line,
-   `{"event":"store_preserved","filePath":...,"corruptPath":...}`, naming both
+   `{"rationguard_event":1,"event":"store_preserved","level":"warn","filePath":...,"corruptPath":...}`, naming both
    paths; filter for it in logs with `grep store_preserved`.
    Repair or merge from that copy. Entries dropped for an unexpected shape
    (`store_entries_dropped`) are kept the same way, as
@@ -95,7 +95,7 @@ empty state, which makes the loss permanent unless a copy was kept.
    write that removed them; it is created once per load, with the same
    `store_preserved` event. If the store directory is not writable the
    rename fails and stderr instead emits
-   `{"event":"store_preserve_failed","filePath":...,"corruptPath":...,"reason":...}`
+   `{"rationguard_event":1,"event":"store_preserve_failed","level":"warn","filePath":...,"corruptPath":...,"reason":...}`
    (`grep store_preserve_failed` in logs; when stderr is a TTY the same
    failure prints as a prose `... could not be moved aside to <path>: <error>`
    line); the unparsable file is left in place, so copy it elsewhere before
