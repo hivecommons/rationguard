@@ -38,7 +38,7 @@ export const KNOWN_FLAGS = new Set([
 // cmd* function actually reads, so the table cannot drift from the code.
 export const COMMAND_FLAGS = {
   check: ['file', 'fail-on-match', 'json', 'log-format'],
-  attach: ['cli', 'rebuttal', 'dangerous', 'dir', 'no-open', 'verbose', 'command', 'no-raw', 'cli-args', 'rationguard-bin', 'run-dir'],
+  attach: ['cli', 'rebuttal', 'dangerous', 'dir', 'no-open', 'verbose', 'command', 'no-raw', 'cli-args', 'rationguard-bin', 'run-dir', 'log-format', 'diagnostics'],
   watch: ['cli', 'mode', 'rebuttal', 'run-dir', 'patterns-dir', 'json', 'verbose', 'log-format', 'diagnostics'],
   sessions: ['run-dir', 'json'],
   prompt: ['format'],
@@ -113,6 +113,18 @@ export function requireValueFlag(flag: string, raw: string | undefined): void {
 
 export function requireDiagnosticsSeconds(flag: string, raw: string | undefined): void {
   if (raw === undefined || raw === 'true') return;
+  if (/\s/.test(raw)) {
+    // A whitespace-padded value (`--diagnostics=" 30"` from an over-quoted
+    // shell) survives Number() but cannot survive the word split attach
+    // composes the flag through on its way to the spawned watcher, where it
+    // would arrive as a bare `--diagnostics=` the watcher rejects (#563
+    // review). Reject it here for watch and attach alike, and say so: the
+    // sanitized echo below trims the padding, so the plain range message
+    // would reject a value that looks valid.
+    console.error(`${ANSI_RED}Error:${ANSI_RESET} --${flag} "${sanitizeForTerminal(raw)}" must be a number of seconds between ${MIN_DIAGNOSTICS_INTERVAL_MS / 1000} and ${MAX_TIMER_DELAY_MS / 1000} with no whitespace in it.`);
+    console.error(`  Note: a quoted "--${flag}= 30" passes the leading space as part of the value; write --${flag}=30.`);
+    process.exit(1);
+  }
   if (isValidDiagnosticsSeconds(Number(raw))) return;
   console.error(`${ANSI_RED}Error:${ANSI_RESET} --${flag} "${sanitizeForTerminal(raw)}" must be a number of seconds between ${MIN_DIAGNOSTICS_INTERVAL_MS / 1000} and ${MAX_TIMER_DELAY_MS / 1000}.`);
   console.error(`  Note: write --${flag}=<seconds> (e.g. --${flag}=30), or a bare --${flag} for the 60s default.`);
