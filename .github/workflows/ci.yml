@@ -17,6 +17,10 @@ concurrency:
 
 jobs:
   build-and-test:
+    # Branch protection on main requires "build-and-test (<node>)" for each Linux
+    # entry. Without this name the os key would join the default job name and the
+    # required checks would never report, leaving every PR blocked.
+    name: build-and-test (${{ matrix.os == 'ubuntu-latest' && matrix.node-version || format('macos, {0}', matrix.node-version) }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
@@ -80,6 +84,10 @@ jobs:
           rc=$?
           set -e
           [ "$rc" -eq 1 ] || { echo "expected exit 1 on usage error, got $rc"; exit 1; }
+
+      - name: Install tmux (macOS)
+        if: runner.os == 'macOS'
+        run: command -v tmux || brew install tmux
 
       - name: pluk-send delivery smoke test
         run: |
