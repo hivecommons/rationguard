@@ -182,7 +182,7 @@ store cannot be written. Library users can pass
 Add `--diagnostics` (or `--diagnostics=<seconds>`, a number from 1 to 2147483.647; anything else is rejected) to `watch` — or to `attach`, which forwards it to the watcher it spawns — for opt-in,
 local-only health visibility on a long-running session: a bounded JSON
 summary (flush/match/rebuttal counts, with suppressed rebuttals broken down
-by skip reason) is printed to stderr on a fixed
+by skip reason, plus the pluk reader or classifier line and event counts) is printed to stderr on a fixed
 interval (default 60s) and once more when the watcher stops. It never
 includes the session name, raw output, or excuse text — only fixed counter
 categories — and nothing is sent anywhere.

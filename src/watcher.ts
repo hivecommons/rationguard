@@ -9,7 +9,7 @@ import { logEvent } from './diagnostics.js';
 import { getAllExcuses } from './excuses.js';
 import { sanitizeForTerminal, stripTerminalEscapes } from './sanitize.js';
 import type { Excuse, CheckResult, MatchResult } from './types.js';
-import type { PlukEvent, PlukEventType, Subscriber, WatchOptions, WatchHandle as PlukWatchHandle, WatchStats as PlukWatchStats } from '@hivecommons/pluk';
+import type { PlukEvent, PlukEventType, Subscriber, SubscriberStats as PlukSubscriberStats, WatchOptions, WatchHandle as PlukWatchHandle, WatchStats as PlukWatchStats } from '@hivecommons/pluk';
 
 const RAW_OUTPUT_BUFFER_MAX_LINES = 20;
 const RAW_OUTPUT_FLUSH_MS = 2_000;
@@ -265,13 +265,15 @@ export class Watcher extends EventEmitter {
    * (PlukWatchStats: `linesSeen`, `classifyErrors`, `inputErrors`,
    * `emitErrors`, …) are merged in, so a diagnostics line shows why pluk is
    * quiet (classifier or input failures) alongside rationguard's counters.
-   * Subscribe mode is unchanged: with no watch handle there are no pluk
-   * counters to read, so the snapshot carries only WatcherStats.
+   * In subscribe mode the log reader's counters (PlukSubscriberStats:
+   * `linesRead`, `malformedLines`, …) are merged instead, so a `flushCount`
+   * of 0 can be told apart from a log nothing could be parsed from.
    */
-  stats(): WatcherStats & Partial<PlukWatchStats> {
+  stats(): WatcherStats & Partial<PlukWatchStats & PlukSubscriberStats> {
     return {
       ...this.stats_,
       ...(this.watchHandle ? this.watchHandle.stats() : {}),
+      ...(this.subscriber ? this.subscriber.stats() : {}),
     };
   }
 

@@ -1476,6 +1476,30 @@ describe('bounded stats (#diagnostics)', () => {
     watcher.stop();
   });
 
+  it('merge the pluk log reader counters in subscribe mode', async () => {
+    const runDir = path.join(sandbox, 'run-subscribe-stats');
+    const logFile = path.join(runDir, 'logs', 'test-session.jsonl');
+    fs.mkdirSync(path.dirname(logFile), { recursive: true });
+    fs.writeFileSync(logFile, '');
+    const { watcher } = makeWatcher({ runDir });
+    const started = watcher.start();
+
+    // The subscriber tails from EOF; keep appending until it reads a line.
+    for (let i = 0; i < 40 && !watcher.stats().linesRead; i++) {
+      fs.appendFileSync(logFile, 'not a pluk event\n');
+      await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    const s = watcher.stats();
+    watcher.stop();
+    await started;
+
+    assert.ok(s.linesRead! > 0, JSON.stringify(s));
+    assert.strictEqual(s.malformedLines, s.linesRead);
+    assert.strictEqual(s.eventsEmitted, 0);
+    assert.strictEqual(s.eventsFiltered, 0);
+    assert.strictEqual(s.flushCount, 0);
+  });
+
   it('counts clean and matched flushes', () => {
     const { watcher } = makeWatcher();
     const w = internals(watcher);

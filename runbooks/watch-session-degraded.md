@@ -35,8 +35,10 @@ do not want to restart still needs the second-watcher procedure above.
 
 Read the counters in each `rationguard_diagnostics` line. In `--mode=watch`
 the line also carries the `@hivecommons/pluk` classifier's own health
-counters (they never appear in `--mode=subscribe`, where pluk only relays
-events rationguard reads from the run directory):
+counters. In `--mode=subscribe` (the default, and what `attach` runs) it
+carries the counters of pluk's log reader instead (`linesRead`,
+`malformedLines`, `eventsFiltered`, `eventsEmitted`), which appear once the
+watcher has started:
 
 | Counter | Meaning if it looks wrong |
 |---|---|
@@ -45,6 +47,9 @@ events rationguard reads from the run directory):
 | `matchCount` grows, `rebuttalSent` is 0, `rebuttalSuppressed` grows | `rebuttalSuppressed` counts every match that was not sent: cooldown (30s per pattern), the 60s post-rebuttal quiet period, a duplicate rebuttal text, confidence below 70%, or a project-local excuse (never auto-sent). Matches that land in the 60s post-rebuttal quiet period are added to `rebuttalSuppressed` without being counted in `matchCount`, so `rebuttalSuppressed` can exceed `matchCount` after a send; those matches are not emitted as detections or recorded as sightings. The five breakdown counters say which path applies and always sum to `rebuttalSuppressed`: `rebuttalSuppressedQuietPeriod`, `rebuttalSuppressedCooldown` and `rebuttalSuppressedDuplicate` are normal under bursts and clear by themselves; `rebuttalSuppressedLowConfidence` or `rebuttalSuppressedProjectLocal` growing with `rebuttalSent` at 0 means the matching excuses can never be auto-sent (raise their keyword coverage, or move a project-local excuse to the user store if you trust it). `--verbose` logs each skip with its pattern. |
 | `rebuttalFailed` grows | Detection works but `pluk-send` delivery fails. See "Delivery failing". |
 | `bufferFlushedFull` grows quickly | Output volume is overflowing the buffer; matches may be split. Check for a runaway log loop in the agent. |
+| `linesRead` stays 0 (subscribe mode) | Nothing new has been appended to the session's log: pluk is not capturing, or `--run-dir`/`PLUK_RUN_DIR` points at the wrong directory. |
+| `malformedLines` grows (subscribe mode) | Lines in the session's log do not parse as pluk events and are dropped; check for a pluk version mismatch between the writer and `npm ls @hivecommons/pluk -g`, or another process writing to the log. |
+| `eventsFiltered` / `eventsEmitted` (subscribe mode) | rationguard only asks for `raw_output` and `state_change`, so filtered events are normal. `eventsEmitted` growing with `flushCount` at 0 means state changes arrive but no raw output: pluk was started without raw lines (`--no-raw`, or `watch` without `--include-raw`). |
 | `linesSeen` stays 0 (watch mode) | pluk's classifier is seeing no input at all — the stream feeding `watch` is closed or stalled, so nothing can be detected. |
 | `classifyErrors` grows (watch mode) | pluk dropped lines whose classification threw; detection is silently missing output. |
 | `inputErrors` grows (watch mode) | The input stream itself is erroring (stdin read failures); pluk keeps going but sees less and less. |
