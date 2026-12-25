@@ -15,7 +15,8 @@ permanently, but the guard is not doing its job until the cause is fixed.
 ## Detect
 
 Restart (or start a second) watcher with diagnostics enabled; the JSON summary
-goes to stderr, never stdout:
+goes to stderr, never stdout. A last line with `final: true` is written when the
+watcher stops on a signal or, in `--mode=watch`, when stdin closes:
 
 ```sh
 rationguard watch <session> --diagnostics=30 --verbose
