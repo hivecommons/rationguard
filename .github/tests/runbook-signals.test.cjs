@@ -77,3 +77,9 @@ test('every rebuttal delivery failure reason is explained in the watch runbook',
   const missing = deliveryFailureReasons().filter(r => !mentions(text, r));
   assert.deepEqual(missing, [], `DeliveryFailureReason values not named in ${WATCH_RUNBOOK}`);
 });
+
+test('the rollback runbook restarts watchers still running the bad release', () => {
+  const text = read('runbooks/release-rollback.md');
+  const contain = text.slice(text.indexOf('## Contain'), text.indexOf('## Fix forward'));
+  assert.match(contain, /Restart every running watcher/);
+});
