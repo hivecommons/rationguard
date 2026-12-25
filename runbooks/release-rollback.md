@@ -60,6 +60,17 @@ release as user-impacting, not just a packaging nit.
    ```sh
    npm install -g @hivecommons/rationguard@<last-good-version>
    ```
+5. **Restart every running watcher.** Installing another version does not
+   change a `watch` or `attach` process that is already running: it keeps the
+   code it loaded at start. List the watchers and their start times:
+   ```sh
+   ps -ww -U "$(id -u)" -o pid,lstart,args | grep '[r]ationguard.* watch '
+   ```
+   Stop each one started before the install (Ctrl+C in its terminal, or
+   `kill <pid>`; the agent's tmux session keeps running), then run the same
+   `rationguard attach` or `rationguard watch` command again. Keep
+   `--rebuttal=send` if you used it: the default is `log`, which sends
+   nothing. Do the same after installing the fixed release.
 
 ## Fix forward
 
