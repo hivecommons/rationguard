@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- `watch --mode=watch --diagnostics` now writes its `final: true` line when stdin closes, not only on a signal, so a stream shorter than the diagnostics interval no longer ends with no counters at all.
+
 ### Added
 
 - `watch --diagnostics` in the default subscribe mode (which `attach` uses) now merges the pluk log reader's counters (`linesRead`, `malformedLines`, `eventsFiltered`, `eventsEmitted`) into each line, so a session with `flushCount` at 0 can be told apart: nothing appended to the log, unparseable lines, or no raw output.

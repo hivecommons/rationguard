@@ -1662,6 +1662,21 @@ describe('watch (live subscribe)', () => {
     }
   });
 
+  it('--diagnostics writes the final summary when stdin closes in --mode=watch', () => {
+    const res = run(['watch', 'watch-diag-eof', '--mode=watch', '--diagnostics'], 'This is too complex to fix right now\n');
+    assert.strictEqual(res.status, 0, res.stderr);
+
+    const diag = res.stderr.split('\n')
+      .filter(l => l.startsWith('{'))
+      .map(l => JSON.parse(l) as Record<string, unknown>)
+      .filter(p => p['rationguard_diagnostics'] === 1);
+    assert.strictEqual(diag.length, 1, `expected only the final diagnostics line: ${res.stderr}`);
+    assert.strictEqual(diag[0]['final'], true);
+    assert.strictEqual(diag[0]['linesSeen'], 1);
+    // The buffered line is flushed before the summary is taken.
+    assert.strictEqual(diag[0]['flushCount'], 1);
+  });
+
   for (const signal of ['SIGTERM', 'SIGHUP'] as const) {
     it(`--diagnostics writes the final summary and stops cleanly on ${signal}`, async () => {
       const session = `watch-diag-${signal.toLowerCase()}`;

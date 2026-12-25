@@ -687,6 +687,9 @@ async function cmdWatch(positional: string[], flags: Record<string, string>): Pr
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
     process.on(sig, shutdown);
   }
+  // In --mode=watch, stdin EOF ends the process without a signal. beforeExit
+  // runs once the pending buffer flush is done, so the final counters are complete.
+  process.once('beforeExit', stopDiagnostics);
 
   await watcher.start();
 }
