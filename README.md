@@ -104,7 +104,7 @@ rationguard attach my-agent --cli=claude --no-open --verbose
 # Launch a custom executable instead of the default resolved from --cli
 rationguard attach my-agent --command=/usr/local/bin/my-claude-wrapper
 
-# Omit raw terminal bytes from the pluk event log
+# Omit raw terminal bytes from the pluk event log (this disables detection)
 rationguard attach my-agent --cli=claude --no-raw
 ```
 
@@ -113,7 +113,10 @@ rationguard attach my-agent --cli=claude --no-raw
 - `--command=<path>` — override the CLI executable/command to launch, bypassing
   the default resolved from `--cli`.
 - `--no-raw` — don't include raw terminal bytes in the pluk event log (omits
-  `--include-raw` from the internal `pluk watch` invocation).
+  `--include-raw` from the internal `pluk watch` invocation). rationguard
+  matches only that raw output, so with `--no-raw` the attached watcher detects
+  nothing and sends no rebuttals, for any `--cli` pluk ships a pattern set for
+  (all those listed under [Prerequisites](#prerequisites)).
 - `--rationguard-bin=<cmd>` — override the rationguard command pluk launches
   (defaults to the running executable; `PLUK_RATIONGUARD_BIN` is honoured when
   the flag is absent). A multi-word `<cmd>` is split into shell words; when
