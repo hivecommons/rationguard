@@ -1,6 +1,7 @@
-# Advisory mutation-testing report (#331). Report-only: the job never fails
-# CI on mutation score (stryker thresholds.break is null) and is not a required
-# check. The tree is split into three shards so every nightly shard finishes
+# Advisory mutation-testing report (#331). Report-only: mutation score never
+# fails CI (stryker thresholds.break is null) and this is not a required check.
+# A scheduled or dispatched run in which any shard produced no report does fail,
+# via the `unmeasured` job (hivecommons/pluk#752). The tree is split into three shards so every nightly shard finishes
 # inside its budget and writes an incremental file on main that pull-request
 # runs restore (#347, #400) — the nightly passes --force so that seed is
 # remeasured every night (#431). Pull requests mutate only the changed src files of
@@ -143,3 +144,32 @@ jobs:
           ls summaries/*.md >/dev/null 2>&1 || { echo "No shard mutated a changed file; nothing to comment."; exit 0; }
           cat summaries/*.md > mutation-summary.md
           gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file mutation-summary.md --edit-last --create-if-none
+
+  # The shard jobs are continue-on-error, so a nightly that lost a shard to its
+  # step bound finishes green without this job (hivecommons/pluk#752). It counts
+  # reports, not scores. The expected count is read from this run's `mutation
+  # (...)` jobs, so it follows the matrix.
+  unmeasured:
+    name: Every nightly shard produced a report
+    needs: mutation
+    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - name: Fail when a shard produced no report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          jobs="$(gh api --paginate "$run/jobs" --jq '.jobs[].name')"
+          artifacts="$(gh api --paginate "$run/artifacts" --jq '.artifacts[].name')"
+          expected="$(printf '%s\n' "$jobs" | grep -c '^mutation (' || true)"
+          measured="$(printf '%s\n' "$artifacts" | grep -c '^mutation-report-' || true)"
+          if [ "$expected" -eq 0 ] || [ "$measured" -lt "$expected" ]; then
+            echo "::error title=Mutation (advisory)::only $measured of $expected shards produced a report"
+            exit 1
+          fi
+          echo "All $expected shards produced a report; mutation scores stay advisory."
