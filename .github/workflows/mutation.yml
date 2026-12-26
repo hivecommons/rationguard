@@ -6,6 +6,10 @@
 # remeasured every night (#431). Pull requests mutate only the changed src files of
 # each shard under a 20-minute budget; shards with no changed file are skipped.
 # Ratchet is a separate, later decision.
+#
+# The one thing that is not advisory: a nightly shard that was selected but
+# produced no report fails the scheduled run (the `unmeasured` job below), so
+# a shard cut off at its step timeout cannot finish green (#347, #400).
 name: Mutation (advisory)
 
 on:
@@ -143,3 +147,33 @@ jobs:
           ls summaries/*.md >/dev/null 2>&1 || { echo "No shard mutated a changed file; nothing to comment."; exit 0; }
           cat summaries/*.md > mutation-summary.md
           gh pr comment "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --body-file mutation-summary.md --edit-last --create-if-none
+
+  # Every Stryker step is continue-on-error and the report artifact is
+  # uploaded with if-no-files-found: ignore, so a shard the nightly selected
+  # but never measured (killed at the 330-minute step timeout before Stryker
+  # wrote reports/mutation) left nothing but a green run: the cli shard was
+  # cut off that way on 2026-12-23 with the run still concluding success.
+  # The report is the seed pull-request runs restore, so a missing one must
+  # be loud. Scores stay advisory: this counts reports, not scores, and
+  # pull-request runs — where shards with no changed file legitimately
+  # produce nothing — are untouched.
+  unmeasured:
+    name: Every nightly shard produced a report
+    needs: mutation
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          names="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].name')"
+          expected=3
+          measured="$(printf '%s\n' "$names" | grep -c '^mutation-report-' || true)"
+          if [ "$measured" -lt "$expected" ]; then
+            echo "::error::only $measured of $expected mutation shards produced a report (a shard timed out or failed before Stryker wrote one); see the mutation-summary- artifacts for which"
+            exit 1
+          fi
