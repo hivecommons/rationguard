@@ -658,7 +658,7 @@ async function cmdWatch(positional: string[], flags: Record<string, string>): Pr
           } else if (match.confidence < REBUTTAL_SEND_CONFIDENCE_THRESHOLD) {
             console.log(`  ${ANSI_DIM}→ Detection only (confidence below ${Math.round(REBUTTAL_SEND_CONFIDENCE_THRESHOLD * 100)}%)${ANSI_RESET}`);
           } else if (failedPatterns.has(match.excuse.pattern)) {
-            console.log(`  ${ANSI_RED}→ Rebuttal delivery failed (pluk-send and tmux send-keys)${ANSI_RESET}`);
+            console.log(`  ${ANSI_RED}→ Rebuttal delivery failed${ANSI_RESET}`);
           } else {
             console.log(`  ${ANSI_DIM}→ Rebuttal suppressed (cooldown/dedup)${ANSI_RESET}`);
           }

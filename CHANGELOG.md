@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- `watch --rebuttal=send` no longer freezes when `pluk-send` or tmux hangs: each delivery call is limited to 10s, then counted in `rebuttalFailed` and logged (`reason: "timeout"` under `--log-format=json`). A `pluk-send` timeout is not retried through tmux, so the rebuttal cannot be typed twice.
 - `watch --mode=watch --diagnostics` now writes its `final: true` line when stdin closes, not only on a signal, so a stream shorter than the diagnostics interval no longer ends with no counters at all.
 
 ### Added

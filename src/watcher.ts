@@ -15,6 +15,9 @@ const RAW_OUTPUT_BUFFER_MAX_LINES = 20;
 const RAW_OUTPUT_FLUSH_MS = 2_000;
 const REBUTTAL_COOLDOWN_MS = 30_000;
 const POST_REBUTTAL_QUIET_MS = 60_000;
+// Delivery runs synchronously, so a sender that never returns would freeze the
+// watcher: no detections, no diagnostics lines and no delivery event.
+const DELIVERY_TIMEOUT_MS = 10_000;
 
 export interface WatcherDetection {
   event: PlukEvent;
@@ -93,16 +96,18 @@ function sanitizeRebuttal(rebuttal: string): string {
   return rebuttal.replace(/[\x00-\x1f\x7f]+/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
-/** Why the final (tmux) delivery attempt failed, as a closed set so the JSON field stays bounded. */
-export type DeliveryFailureReason = 'tmux_not_found' | 'session_not_found' | 'tmux_error';
+/** Why the final delivery attempt failed, as a closed set so the JSON field stays bounded. */
+export type DeliveryFailureReason = 'tmux_not_found' | 'session_not_found' | 'tmux_error' | 'timeout';
 
 /**
  * Classify a tmux send-keys failure without copying any of its text: a
- * missing binary, a session or server that no longer exists, or anything else.
+ * missing binary, a session or server that no longer exists, a call that did
+ * not return in time, or anything else.
  */
 export function classifyTmuxFailure(err: unknown): DeliveryFailureReason {
   const e = err as { code?: unknown; stderr?: unknown } | null;
   if (e?.code === 'ENOENT') return 'tmux_not_found';
+  if (e?.code === 'ETIMEDOUT') return 'timeout';
   const stderr = String(e?.stderr ?? '');
   if (/can't find (session|window|pane)|no server running|session not found|error connecting to .+ \(No such file or directory\)/i.test(stderr)) return 'session_not_found';
   return 'tmux_error';
@@ -117,17 +122,31 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
   const rebuttal = sanitizeRebuttal(rebuttalRaw);
   if (!rebuttal) return false;
 
+  // RATIONGUARD_DELIVERY_TIMEOUT_MS is an internal test hook.
+  const timeout = Number(process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS']) || DELIVERY_TIMEOUT_MS;
+  const execOpts = { stdio: 'pipe', timeout, killSignal: 'SIGKILL' } as const;
+
   if (verbose) {
     console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: trying pluk-send`);
   }
   try {
-    execFileSync(resolvePlukSendBin(), [`--session=${session}`, `--text=${rebuttal}`, '--enter'], { stdio: 'pipe' });
+    execFileSync(resolvePlukSendBin(), [`--session=${session}`, `--text=${rebuttal}`, '--enter'], execOpts);
     if (verbose) {
       console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: pluk-send succeeded`);
     }
     if (json) logDeliveryJson(session, 'pluk');
     return true;
   } catch (err) {
+    // pluk-send may have typed the text before it stalled, so sending it again
+    // through tmux could submit the rebuttal twice.
+    if ((err as NodeJS.ErrnoException).code === 'ETIMEDOUT') {
+      if (json) {
+        logDeliveryJson(session, 'failed', 'timeout');
+      } else {
+        console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: FAILED, pluk-send did not return within ${timeout}ms; not retrying through tmux`);
+      }
+      return false;
+    }
     const errMsg = err instanceof Error ? err.message : String(err);
     if (verbose) {
       console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: pluk-send failed: ${sanitizeForTerminal(errMsg).slice(0, 200)}`);
@@ -138,8 +157,8 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
     try {
       // `--` ends option parsing: tmux otherwise reads a rebuttal that starts
       // with '-' as send-keys flags (-R/-X/-N) instead of literal text.
-      execFileSync('tmux', ['send-keys', '-l', '-t', exactTarget(session), '--', rebuttal], { stdio: 'pipe' });
-      execFileSync('tmux', ['send-keys', '-t', exactTarget(session), 'Enter'], { stdio: 'pipe' });
+      execFileSync('tmux', ['send-keys', '-l', '-t', exactTarget(session), '--', rebuttal], execOpts);
+      execFileSync('tmux', ['send-keys', '-t', exactTarget(session), 'Enter'], execOpts);
       if (verbose) {
         console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: tmux send-keys succeeded`);
       }
