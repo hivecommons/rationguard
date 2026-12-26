@@ -12,6 +12,28 @@ Related runbooks: `attach-startup-failing.md`, `release-rollback.md`, `postmorte
 Excuses go undetected or uncorrected for that session only. Nothing is lost
 permanently, but the guard is not doing its job until the cause is fixed.
 
+## Check the installed version first
+
+```sh
+npm ls -g @hivecommons/rationguard
+```
+
+The rest of this runbook describes the current `main`. 0.15.0 and earlier do
+not have all of it, so an empty grep or a missing counter there does not mean
+the watcher is healthy:
+
+- Delivery lines carry no `level`, `rationguard_event` or `reason`, so
+  `grep '"level":"warn"'` finds nothing even when rebuttals are lost. Use
+  `grep '"delivery":"failed"'` instead.
+- `attach` accepts `--diagnostics` and `--log-format=json` but does not pass
+  them to the watcher it starts. Use the second-watcher procedure below.
+- `--diagnostics` has only `flushCount`, `cleanCount`, `matchCount`,
+  `rebuttalSent`, `rebuttalFailed`, `rebuttalSuppressed` and
+  `bufferFlushedFull`: no suppression breakdown and no pluk counters. Use
+  `--verbose` to see why a rebuttal was skipped.
+- No `pattern_warn` event is logged.
+- In `--mode=watch`, closing stdin writes no `final: true` line.
+
 ## Detect
 
 Restart (or start a second) watcher with diagnostics enabled; the JSON summary
