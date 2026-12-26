@@ -76,6 +76,7 @@ const ALLOWLIST = {
     jobs: {
       mutation: { contents: 'read' },
       comment: { contents: 'read', 'pull-requests': 'write' },
+      unmeasured: { actions: 'read' },
     },
   },
   'pr-verifier.yml': {
