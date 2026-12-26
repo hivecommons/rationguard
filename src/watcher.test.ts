@@ -23,6 +23,7 @@ let tmuxArgsFile: string;
 const savedHome = process.env['HOME'];
 const savedPath = process.env['PATH'];
 const savedPlukSendBin = process.env['RATIONGUARD_PLUK_SEND_BIN'];
+const savedDeliveryTimeout = process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'];
 const savedCwd = process.cwd();
 
 before(() => {
@@ -57,6 +58,8 @@ after(() => {
   process.env['PATH'] = savedPath;
   if (savedPlukSendBin === undefined) delete process.env['RATIONGUARD_PLUK_SEND_BIN'];
   else process.env['RATIONGUARD_PLUK_SEND_BIN'] = savedPlukSendBin;
+  if (savedDeliveryTimeout === undefined) delete process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'];
+  else process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'] = savedDeliveryTimeout;
   delete process.env['RG_TEST_ARGS_FILE'];
   delete process.env['RG_TEST_TMUX_ARGS_FILE'];
   fs.rmSync(sandbox, { recursive: true, force: true });
@@ -70,6 +73,7 @@ beforeEach(() => {
   fs.rmSync(tmuxArgsFile, { force: true });
   process.env['PATH'] = savedPath;
   delete process.env['RATIONGUARD_PLUK_SEND_BIN'];
+  delete process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'];
 });
 
 interface WatcherInternals {
@@ -1007,7 +1011,6 @@ describe('rebuttal delivery logging without --verbose', () => {
         assert.strictEqual(watcher.stats().rebuttalFailed, 1);
       } finally {
         console.error = originalError;
-        delete process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'];
       }
       assert.strictEqual(logs.length, 1);
       const line = JSON.parse(logs[0]) as Record<string, unknown>;
