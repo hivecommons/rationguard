@@ -23,6 +23,10 @@
 //      not: the command test runner cannot see test-file changes, so a nightly
 //      that reuses the restored file reports last night's survivors verbatim,
 //      while a PR run must reuse it to fit its budget (#431).
+//   8. The `unmeasured` job fails the scheduled run when a selected shard
+//      produced no report artifact: every Stryker step is continue-on-error
+//      and the report upload ignores a missing file, so without the gate a
+//      shard killed at its step timeout finishes green (#347, #400).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync, readdirSync } = require('node:fs');
@@ -186,6 +190,28 @@ test('nightly Stryker step passes --force and the pull-request step does not', (
   const force = /npx stryker run\b[^\n]*\s--force(?:\s|$)/;
   assert.match(scalar(nightly[0], 'run'), force, 'without --force the nightly reuses the restored incremental file and never remeasures a survivor a new test now kills');
   assert.doesNotMatch(scalar(pullRequest[0], 'run'), force, 'a forced pull-request run cannot reuse the nightly seed and blows its budget');
+});
+
+// --- 8. an unmeasured nightly shard fails the run ----------------------------
+
+test('a nightly shard that produced no report fails the scheduled run', () => {
+  const start = WORKFLOW.indexOf('\n  unmeasured:\n');
+  assert.ok(start >= 0, 'mutation.yml must define an `unmeasured` job: a continue-on-error shard with no report otherwise finishes green (#347, #400)');
+  const rest = WORKFLOW.slice(start + '\n  unmeasured:\n'.length);
+  const end = rest.search(/\n {2}\S/);
+  const body = end < 0 ? rest : rest.slice(0, end);
+  assert.equal(scalar(body, 'needs'), 'mutation', 'the gate must run after the shards it counts');
+  const gate = scalar(body, 'if');
+  assert.match(gate, /^always\(\)/, 'continue-on-error shards must not skip the gate');
+  assert.match(gate, /github\.event_name\s*!=\s*'pull_request/, 'pull requests legitimately skip shards with no changed file');
+  assert.ok(Number(scalar(body, 'timeout-minutes')) > 0, 'the gate job must be bounded by timeout-minutes');
+  assert.ok(/^ {4}permissions:\n {6}actions: read$/m.test(body), 'the gate needs only actions: read to list the run artifacts');
+  const run = body.slice(body.indexOf('run: |'));
+  assert.match(run, /grep -c '\^mutation-report-'/, 'the gate must count the report artifacts, not scores');
+  assert.match(run, /exit 1/, 'a short count must fail the job, not warn');
+  const expected = Number(/expected=(\d+)/.exec(run)[1]);
+  const matrix = shards(HEAD).length;
+  assert.equal(expected, matrix, `the gate expects ${expected} reports but the matrix selects ${matrix} shards`);
 });
 
 // --- fixture self-test -------------------------------------------------------

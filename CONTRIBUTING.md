@@ -60,7 +60,10 @@ the Node 24 matrix leg.
 
 An advisory mutation-testing report (Stryker, configured in
 `stryker.config.json`) shows which mutants the tests do not catch, which line
-coverage alone cannot. It is report-only and never blocks CI. Run it locally with:
+coverage alone cannot. It is report-only: mutation scores never block CI, and
+the nightly scheduled run fails only when a shard Stryker was selected for
+produced no report at all (a run cut off at the step timeout), so a partially
+measured tree cannot finish green (#347, #400). Run it locally with:
 
 ```bash
 npm run test:mutation
