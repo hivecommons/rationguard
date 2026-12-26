@@ -83,3 +83,10 @@ test('the rollback runbook restarts watchers still running the bad release', () 
   const contain = text.slice(text.indexOf('## Contain'), text.indexOf('## Fix forward'));
   assert.match(contain, /Restart every running watcher/);
 });
+
+test('the watch runbook gives a lost-rebuttal check that works on releases without event levels', () => {
+  const text = read(WATCH_RUNBOOK);
+  const skew = text.slice(text.indexOf('## Check the installed version first'), text.indexOf('## Detect'));
+  assert.match(skew, /0\.15\.0 and earlier/);
+  assert.match(skew, /grep '"delivery":"failed"'/);
+});
