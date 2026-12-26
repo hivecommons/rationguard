@@ -32,6 +32,8 @@ the watcher is healthy:
   `bufferFlushedFull`: no suppression breakdown and no pluk counters. Use
   `--verbose` to see why a rebuttal was skipped.
 - No `pattern_warn` event is logged.
+- Delivery has no time limit, so a hung `pluk-send` or tmux freezes the
+  watcher: no diagnostics lines and no delivery event.
 - In `--mode=watch`, closing stdin writes no `final: true` line.
 
 ## Detect
@@ -92,7 +94,10 @@ count. The event is
 while any `failed` means a rebuttal was lost (`grep rebuttal_delivery` in
 logs, then see "Delivery failing"). A `failed` line also carries a bounded
 `reason`: `tmux_not_found` (tmux is not installed or not on `PATH`),
-`session_not_found` (the tmux session or server is gone), or `tmux_error`
+`session_not_found` (the tmux session or server is gone), `timeout`
+(`pluk-send` or tmux did not return within 10s; a `pluk-send` timeout is not
+retried through tmux, because the text may already be typed, so check the
+pane and whether the tmux server is hung), or `tmux_error`
 (anything else; rerun without `--log-format=json`, where the
 `FAILED both methods` line carries the underlying tmux error).
 

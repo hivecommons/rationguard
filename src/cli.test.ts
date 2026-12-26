@@ -1796,7 +1796,7 @@ describe('watch (live subscribe)', () => {
     // first detection's footer reflects the failed delivery.
     const footers = out.split('\n').filter(l => l.trimStart().startsWith('→ '));
     assert.ok(footers.length >= 1, `no send-status footer in: ${out}`);
-    assert.match(footers[0], /→ Rebuttal delivery failed \(pluk-send and tmux send-keys\)/);
+    assert.match(footers[0], /→ Rebuttal delivery failed/);
     assert.doesNotMatch(footers[0], /Rebuttal suppressed \(cooldown\/dedup\)/);
   });
 

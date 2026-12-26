@@ -23,6 +23,7 @@ let tmuxArgsFile: string;
 const savedHome = process.env['HOME'];
 const savedPath = process.env['PATH'];
 const savedPlukSendBin = process.env['RATIONGUARD_PLUK_SEND_BIN'];
+const savedDeliveryTimeout = process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'];
 const savedCwd = process.cwd();
 
 before(() => {
@@ -57,6 +58,8 @@ after(() => {
   process.env['PATH'] = savedPath;
   if (savedPlukSendBin === undefined) delete process.env['RATIONGUARD_PLUK_SEND_BIN'];
   else process.env['RATIONGUARD_PLUK_SEND_BIN'] = savedPlukSendBin;
+  if (savedDeliveryTimeout === undefined) delete process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'];
+  else process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'] = savedDeliveryTimeout;
   delete process.env['RG_TEST_ARGS_FILE'];
   delete process.env['RG_TEST_TMUX_ARGS_FILE'];
   fs.rmSync(sandbox, { recursive: true, force: true });
@@ -70,6 +73,7 @@ beforeEach(() => {
   fs.rmSync(tmuxArgsFile, { force: true });
   process.env['PATH'] = savedPath;
   delete process.env['RATIONGUARD_PLUK_SEND_BIN'];
+  delete process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'];
 });
 
 interface WatcherInternals {
@@ -980,6 +984,39 @@ describe('rebuttal delivery logging without --verbose', () => {
       assert.strictEqual(parsed[0]['delivery'], 'failed');
       assert.strictEqual(parsed[0]['reason'], reason);
       assert.ok(!logs[0].includes('pwned') && !logs[0].includes('server running'), 'stderr text must not leak into the event');
+    });
+  }
+
+  for (const hung of ['pluk-send', 'tmux'] as const) {
+    it(`reports a hung ${hung} as a failed delivery with reason=timeout`, () => {
+      const hangDir = fs.mkdtempSync(path.join(sandbox, 'hang-'));
+      const hungBin = path.join(hangDir, hung);
+      fs.writeFileSync(hungBin, '#!/bin/sh\nPATH=/usr/bin:/bin\nexec sleep 5\n');
+      fs.chmodSync(hungBin, 0o755);
+      // A hung pluk-send must not be followed by a tmux retry; tmuxBinDir's fake records any call.
+      process.env['PATH'] = hung === 'tmux' ? hangDir : tmuxBinDir;
+      process.env['RATIONGUARD_PLUK_SEND_BIN'] = path.join(hangDir, 'pluk-send');
+      process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'] = '200';
+      fs.rmSync(tmuxArgsFile, { force: true });
+      const logs: string[] = [];
+      const originalError = console.error;
+      console.error = (...args: unknown[]) => { logs.push(args.join(' ')); };
+      try {
+        const { watcher, detections } = makeWatcher({ rebuttal: 'send', logFormat: 'json' });
+        const w = internals(watcher);
+        w.handleEvent(rawOutput('test-session', 'no work found'));
+        w.handleEvent(stateChange('test-session', 'working', 'idle'));
+        watcher.stop();
+        assert.deepStrictEqual(detections[0].failedRebuttals, ['no work found']);
+        assert.strictEqual(watcher.stats().rebuttalFailed, 1);
+      } finally {
+        console.error = originalError;
+      }
+      assert.strictEqual(logs.length, 1);
+      const line = JSON.parse(logs[0]) as Record<string, unknown>;
+      assert.strictEqual(line['delivery'], 'failed');
+      assert.strictEqual(line['reason'], 'timeout');
+      assert.ok(!fs.existsSync(tmuxArgsFile), 'no tmux retry after a pluk-send timeout');
     });
   }
 
