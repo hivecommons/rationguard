@@ -1162,11 +1162,12 @@ describe('sessions', () => {
 });
 
 describe('watch and attach argument validation', () => {
-  // #563: attach composes --diagnostics/--log-format into the
-  // --rationguard-bin command ahead of `watch <session>`, so the watcher is
-  // started with flags before the subcommand. Pin that parseFlags accepts
-  // that ordering (and rejects nothing in it) — if it ever stops, the
-  // spawned watcher would exit with "Unsupported flag" instead of observing.
+  // #563 (historical): attach used to compose --diagnostics/--log-format into
+  // the --rationguard-bin command ahead of `watch <session>`, so watchers ran
+  // with flags before the subcommand. attach now forwards them through pluk's
+  // rationguardArgs, after the session name (#584), but parseFlags still
+  // accepts the old pre-subcommand position — pin it so a watcher hand-invoked
+  // in the #563 shape keeps parsing instead of exiting "Unsupported flag".
   it('parseFlags accepts watcher flags before the subcommand', () => {
     const parsed = parseFlags(['--diagnostics=30', '--log-format=json', 'watch', 'my-session']);
     assert.strictEqual(parsed.command, 'watch');
@@ -2341,10 +2342,10 @@ describe('attach (stubbed pluk toolchain)', () => {
     assert.match(log, new RegExp(`rationguard watch ${session} --run-dir=${runDir} --cli=codex --rebuttal=log --verbose`));
   });
 
-  // #563: attach could not enable --diagnostics or --log-format on the
-  // watcher it spawns. pluk's AttachOptions has no extra-args field, so the
-  // validated flags are composed into the --rationguard-bin command pluk
-  // splits into shell words ahead of `watch <session>`.
+  // #563, reworked for #584: pluk 0.14's AttachOptions.rationguardArgs
+  // forwards the watcher flags after `watch <session>` and pluk's own fixed
+  // arguments, instead of splicing them into --rationguard-bin ahead of
+  // `watch` where they hid the watcher from pluk's stale-watcher reap.
   it('forwards --diagnostics and --log-format to the spawned watcher', () => {
     const session = 'attach-watcher-flags';
     const attachDir = path.join(sandbox, 'attach-watcher-flag-stubs');
@@ -2373,12 +2374,16 @@ describe('attach (stubbed pluk toolchain)', () => {
     );
 
     assert.strictEqual(res.status, 0, `stderr: ${res.stderr}`);
-    // The flags must land between the bin and `watch` — the position
-    // parseFlags accepts them in — and must not be dropped or reordered
-    // into pluk's own fixed arguments.
+    // The flags must land after the session name and pluk's own arguments —
+    // the position AttachOptions.rationguardArgs appends them in — and must
+    // not be dropped, reordered or spliced back into the bin ahead of `watch`.
     assert.match(
       fs.readFileSync(stubLog, 'utf-8'),
-      new RegExp(`rationguard --diagnostics=30 --log-format=json watch ${session} --run-dir=${runDir} --cli=claude --rebuttal=log`),
+      new RegExp(`rationguard watch ${session} --run-dir=${runDir} --cli=claude --rebuttal=log --diagnostics=30 --log-format=json`),
+    );
+    assert.doesNotMatch(
+      fs.readFileSync(stubLog, 'utf-8'),
+      /rationguard --diagnostics=30 --log-format=json watch /,
     );
   });
 
@@ -2411,18 +2416,18 @@ describe('attach (stubbed pluk toolchain)', () => {
 
     assert.strictEqual(res.status, 0, `stderr: ${res.stderr}`);
     const log = fs.readFileSync(stubLog, 'utf-8');
-    assert.match(log, new RegExp(`rationguard --diagnostics watch ${session} --run-dir=${runDir}`));
+    assert.match(log, new RegExp(`rationguard watch ${session} --run-dir=${runDir} --cli=claude --rebuttal=log --diagnostics$`, 'm'));
     assert.doesNotMatch(log, /--diagnostics=true/);
     // No --log-format given: the watcher keeps its text default.
     assert.doesNotMatch(log, /--log-format/);
   });
 
-  // #563 rework: pluk derives its stale-watcher pgrep pattern from the FULL
-  // composed --rationguard-bin string, so a re-attach with a different flag
-  // set (or none) would strand the watcher an earlier attach left running.
-  // attach must reap from the bin alone, tolerating any flags between the
-  // bin words and `watch`, before pluk spawns the replacement.
-  it('reaps a stale watcher from the bin alone, not the flag-composed command', () => {
+  // #584: pluk 0.14's own reap matches the bin's words immediately followed
+  // by `watch <session>`, so a watcher an earlier, pre-rationguardArgs attach
+  // left running with #563 flags spliced into the bin is invisible to it.
+  // attach must still reap that spliced form, from the bin alone, before pluk
+  // spawns the replacement.
+  it('reaps a pre-rationguardArgs spliced-flag watcher, not just the new form', () => {
     const session = 'attach-reap';
     const attachDir = path.join(sandbox, 'attach-reap-stubs');
     const binDir = path.join(attachDir, 'bin');
@@ -2464,12 +2469,13 @@ describe('attach (stubbed pluk toolchain)', () => {
     // arithmetic the stubs run, mirrored here for the assertions below.
     const stalePid = res.pid + 1000;
     const vanishingPid = res.pid + 2000;
-    // The reap pattern is built from the bin words alone and tolerates any
-    // flags between them and `watch` — it must not require this attach's
-    // flag values to match (pluk's own narrower pattern still does).
+    // The reap pattern is built from the bin words alone and requires at
+    // least one spliced flag between them and `watch` — the pre-0.17 form
+    // pluk's own pattern cannot see — without depending on this attach's
+    // flag values (pluk's own pattern covers the flagless new form).
     assert.ok(
-      log.includes(` -f rationguard( --[^ ]+)* watch ${session}( |$)`),
-      `expected a bin-only, flag-tolerant reap pattern among the pgrep calls:\n${log}`,
+      log.includes(` -f rationguard( --[^ ]+)+ watch ${session}( |$)`),
+      `expected the spliced-flag reap pattern among the pgrep calls:\n${log}`,
     );
     // The stale watcher is killed; the vanished pid's failed kill is
     // swallowed; the attach process itself is never a kill target.
@@ -2480,14 +2486,14 @@ describe('attach (stubbed pluk toolchain)', () => {
     }
     assert.ok(log.includes(`kill ${stalePid}`), `the stale watcher was not killed:\n${log}`);
     // Flag forwarding itself is unchanged: the spawned watcher still gets them.
-    assert.match(log, new RegExp(`rationguard --diagnostics=30 --log-format=json watch ${session} --run-dir=${runDir}`));
+    assert.match(log, new RegExp(`rationguard watch ${session} --run-dir=${runDir} --cli=claude --rebuttal=log --diagnostics=30 --log-format=json`));
   });
 
   // A multi-word --rationguard-bin (or PLUK_RATIONGUARD_BIN) must be split
   // into shell words the same way pluk splits it when spawning, and a
-  // PATH-spawned `rationguard watch` from any earlier attach is reaped by
-  // the bare-name pattern whatever flags either side carried.
-  it('reaps stale watchers of a multi-word bin and of a PATH-spawned watcher', () => {
+  // PATH-spawned `rationguard watch` an earlier attach left with #563 flags
+  // spliced before `watch` is reaped by the bare-name pattern.
+  it('reaps spliced-flag watchers of a multi-word bin and of a PATH-spawned watcher', () => {
     const session = 'attach-reap-multi';
     const attachDir = path.join(sandbox, 'attach-reap-multi-stubs');
     const binDir = path.join(attachDir, 'bin');
@@ -2518,17 +2524,85 @@ describe('attach (stubbed pluk toolchain)', () => {
     const log = fs.readFileSync(stubLog, 'utf-8');
     // Both patterns come from the un-flagged bin: the wrapper's own words…
     assert.ok(
-      log.includes(` -f rationguard wrapped( --[^ ]+)* watch ${session}( |$)`),
+      log.includes(` -f rationguard wrapped( --[^ ]+)+ watch ${session}( |$)`),
       `expected the multi-word bin reap pattern among the pgrep calls:\n${log}`,
     );
-    // …and the bare PATH-spawned form, both tolerating flags before `watch`.
+    // …and the bare PATH-spawned form, both requiring a spliced flag before
+    // `watch`.
     assert.ok(
-      log.includes(` -f rationguard( --[^ ]+)* watch ${session}( |$)`),
+      log.includes(` -f rationguard( --[^ ]+)+ watch ${session}( |$)`),
       `expected the bare-name reap pattern among the pgrep calls:\n${log}`,
     );
     // pgrep found nothing: no kill happens, and the watcher still spawns.
     assert.doesNotMatch(log, /^kill /m);
-    assert.match(log, new RegExp(`rationguard wrapped --diagnostics=30 watch ${session} --run-dir=${runDir}`));
+    assert.match(log, new RegExp(`rationguard wrapped watch ${session} --run-dir=${runDir} --cli=claude --rebuttal=log --diagnostics=30`));
+  });
+
+  // #584: a same-named watcher in another run dir must survive a
+  // control-socket re-attach. pluk's own reap is scoped to the run dir for
+  // control-socket sessions (pluk #751, pinned in pluk's
+  // test/attach-security.test.js), so the only way rationguard can break
+  // that is by issuing a pattern of its own that matches the NEW watcher
+  // form (`<bin> watch <session> …`, flags after the session name). The
+  // transitional spliced-flag reap must require at least one flag between
+  // the bin and `watch`, so it can only ever match the pre-0.17 spliced
+  // form — never a watcher pluk spawned, whatever run dir it watches.
+  it('issues no reap pattern that can match a new-form watcher of a same-named session in another run dir', () => {
+    const session = 'attach-reap-scoped';
+    const attachDir = path.join(sandbox, 'attach-reap-scoped-stubs');
+    const binDir = path.join(attachDir, 'bin');
+    const runDir = path.join(attachDir, 'run');
+    const otherRunDir = path.join(attachDir, 'other-run');
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.mkdirSync(runDir, { recursive: true });
+    fs.mkdirSync(otherRunDir, { recursive: true });
+    const stubLog = path.join(attachDir, 'stub.log');
+
+    const stubs: Record<string, string> = {
+      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+      pluk: '#!/bin/sh\nexit 0\n',
+      pgrep: '#!/bin/sh\necho "pgrep $*" >> "$STUB_LOG"\nexit 1\n',
+      rationguard: '#!/bin/sh\necho "rationguard $*" >> "$STUB_LOG"\nexit 0\n',
+    };
+    for (const [name, body] of Object.entries(stubs)) {
+      const p = path.join(binDir, name);
+      fs.writeFileSync(p, body);
+      fs.chmodSync(p, 0o755);
+    }
+
+    const res = run(
+      ['attach', session, '--no-open', '--cli=claude', '--diagnostics=30', `--dir=${projectDir}`, `--run-dir=${runDir}`],
+      undefined,
+      { PATH: `${binDir}:${process.env['PATH'] ?? ''}`, STUB_LOG: stubLog, PLUK_RATIONGUARD_BIN: 'rationguard' },
+    );
+
+    assert.strictEqual(res.status, 0, `stderr: ${res.stderr}`);
+    const log = fs.readFileSync(stubLog, 'utf-8');
+    // Every pattern rationguard itself issued (the two spliced-flag patterns,
+    // ahead of pluk's own pgrep calls in the log).
+    const transitional = log
+      .split('\n')
+      .filter(line => line.startsWith('pgrep ') && line.includes('( --[^ ]+)+'))
+      .map(line => line.slice(line.indexOf(' -f ') + 4));
+    assert.ok(transitional.length > 0, `expected the transitional spliced-flag patterns among the pgrep calls:\n${log}`);
+    // The old zero-or-more gap (the pre-#584 broad reap) matched the flagless
+    // new form too; it must never come back.
+    assert.ok(!log.includes('( --[^ ]+)*'), `a zero-or-more flag-gap pattern matches the new watcher form:\n${log}`);
+    // A watcher pluk 0.14 spawned for a same-named session in another run
+    // dir, flags after the session name: no transitional pattern may match it.
+    const otherRunDirWatcher = `rationguard watch ${session} --run-dir=${otherRunDir} --cli=claude --rebuttal=send --diagnostics=30`;
+    for (const pattern of transitional) {
+      assert.ok(
+        !new RegExp(pattern).test(otherRunDirWatcher),
+        `reap pattern ${pattern} matches a new-form watcher in another run dir:\n${log}`,
+      );
+    }
+    // …while the pre-0.17 spliced form it exists for is still matched.
+    const splicedWatcher = `rationguard --diagnostics=30 watch ${session} --run-dir=${otherRunDir} --cli=claude --rebuttal=send`;
+    assert.ok(
+      transitional.some(pattern => new RegExp(pattern).test(splicedWatcher)),
+      `no reap pattern matches the pre-0.17 spliced-flag watcher form:\n${log}`,
+    );
   });
 
   // #563 rework: the reap kills the session's running watcher, so a re-attach
@@ -2698,31 +2772,32 @@ describe('attach (stubbed pluk toolchain)', () => {
       assert.match(fs.readFileSync(stubLog, 'utf-8'), /self watch rgbin-default /);
     });
 
-    // #563 rework: the reap exists to replace a watcher spawned by the
-    // DEFAULT self-command form (`node …/cli.js`) — the exact shape pluk's own
-    // fallback pattern does not cover — yet no test pinned the pattern for it.
+    // #584: the transitional reap exists to replace a watcher spawned by the
+    // DEFAULT self-command form (`node …/cli.js`) with #563 flags spliced
+    // between the bin words and `watch` — the exact shape pluk 0.14's own
+    // pattern (bin words immediately followed by `watch`) does not cover.
     // runSelf points argv[1] at a stub script, so the self-command words (and
     // their pgrep escaping, including the space in "fake cli.mjs") are the
     // real ones a stale watcher of this form would carry.
-    it('reaps stale watchers of the default self-command form', () => {
+    it('reaps spliced-flag watchers of the default self-command form', () => {
       const { runDir, stubLog, env } = setup('rgbin-self-reap');
       const res = runSelf('rgbin-self-reap', runDir, stubLog, env, ['--diagnostics=30']);
       assert.strictEqual(res.status, 0, `stderr: ${res.stderr}`);
       const log = fs.readFileSync(stubLog, 'utf-8');
-      // The same word-for-word escaping reapStaleWatchers applies.
+      // The same word-for-word escaping reapSplicedFlagWatchers applies.
       const escapePgrepWord = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const fake = path.join(path.dirname(stubLog), 'fake cli.mjs');
       assert.ok(
-        log.includes(` -f ${escapePgrepWord(process.execPath)} ${escapePgrepWord(fake)}( --[^ ]+)* watch rgbin-self-reap( |$)`),
+        log.includes(` -f ${escapePgrepWord(process.execPath)} ${escapePgrepWord(fake)}( --[^ ]+)+ watch rgbin-self-reap( |$)`),
         `expected the self-command reap pattern among the pgrep calls:\n${log}`,
       );
-      // The bare PATH-spawned form is reaped alongside it, whatever flags
-      // either side carried, and the flags still reach the spawned watcher.
+      // The bare PATH-spawned spliced form is reaped alongside it, and the
+      // flags still reach the spawned watcher — after the session name now.
       assert.ok(
-        log.includes(` -f rationguard( --[^ ]+)* watch rgbin-self-reap( |$)`),
+        log.includes(` -f rationguard( --[^ ]+)+ watch rgbin-self-reap( |$)`),
         `expected the bare-name reap pattern among the pgrep calls:\n${log}`,
       );
-      assert.match(log, /self --diagnostics=30 watch rgbin-self-reap /);
+      assert.match(log, /self watch rgbin-self-reap --run-dir=\S+ --cli=claude --rebuttal=log --diagnostics=30$/m);
     });
 
     // Runs the CLI with process.argv[1] pointing at a stub script, so the

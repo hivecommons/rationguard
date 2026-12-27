@@ -23,7 +23,10 @@ export function isValidDiagnosticsSeconds(seconds: number): boolean {
 
 export function startDiagnostics(
   command: 'watch',
-  snapshot: () => Record<string, number>,
+  // pluk's merged subscriber counters include `bytesBehindTail: number | null`
+  // (null before the tail starts); a counter the snapshot leaves out (an
+  // optional pluk stat) is omitted from the line, as JSON.stringify drops it.
+  snapshot: () => Record<string, number | null | undefined>,
   flag: string | undefined,
   write: (line: string) => void = line => process.stderr.write(line + '\n'),
 ): () => void {

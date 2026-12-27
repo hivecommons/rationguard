@@ -8,16 +8,16 @@ import type { ExcuseCategory, Excuse, RationguardEvent, SightingRecordFailedEven
 import { Watcher, isValidSessionName } from './watcher.js';
 import type { WatcherDetection } from './watcher.js';
 import { discoverSessions, attach, type SessionInfo } from '@hivecommons/pluk';
-// Deep import on purpose: the stale-watcher reap below must split a
-// multi-word --rationguard-bin exactly the way pluk's attach() splits it when
-// it spawns the watcher and builds its own kill pattern, or the pattern here
-// and the command line there drift apart. resolveRationguardBin is deep-imported
-// for the same reason: cmdAttach pre-runs pluk's own bin resolution so a bin
-// whose first word does not resolve fails attach before the reap kills the
-// session's running watcher, and reusing the one implementation means the
-// pre-check cannot drift from the check that gates the spawn. pluk re-exports
-// neither from its index, so this is the only way to share the implementations
-// instead of maintaining lookalikes that can diverge.
+// Deep import on purpose: the transitional spliced-flag reap below must split
+// a multi-word --rationguard-bin exactly the way pluk's attach() splits it
+// when it spawns the watcher, or the pattern here and the command line there
+// drift apart. resolveRationguardBin is deep-imported for the same reason:
+// cmdAttach pre-runs pluk's own bin resolution so a bin whose first word does
+// not resolve fails attach before the reap kills the session's running
+// watcher, and reusing the one implementation means the pre-check cannot
+// drift from the check that gates the spawn. pluk re-exports neither from its
+// index, so this is the only way to share the implementations instead of
+// maintaining lookalikes that can diverge.
 import { splitShellWords, resolveRationguardBin } from '@hivecommons/pluk/dist/attach.js';
 import { displayWidth, padEndDisplay, sanitizeForTerminal, stringifyForTerminal, stripTerminalEscapes } from './sanitize.js';
 import { logEvent, startDiagnostics } from './diagnostics.js';
@@ -371,31 +371,36 @@ function escapePgrepWord(word: string): string {
   return word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-// Kill the watcher a previous attach left running for this session before
-// attach() spawns a fresh one.
+// Kill the pre-0.17 spliced-flag watcher a previous attach left running for
+// this session before attach() spawns a fresh one.
 //
-// #563 rework: pluk builds its stale-watcher pgrep pattern from the FULL
-// resolved --rationguard-bin string, so once cmdAttach composes the watcher
-// flags into it, a re-attach with a different flag set (or none at all) no
-// longer matches the watcher an earlier attach spawned — the pattern gains
-// the new flags, the old watcher's command line lacks them — and both end up
-// reading the same session, with --rebuttal=send typing rebuttals twice.
-// pluk's own fallback pattern only covers the PATH-spawned `rationguard`
-// form, not this executable's default `node …/cli.js` form. Reap here first,
-// from the bin ALONE: the same shell words pluk spawns, with any composed
-// watcher flags allowed between them and `watch`, so the kill does not depend
-// on the flags either attach used. pluk's own reap still runs after this
-// inside attach() and keeps covering the same-bin case.
-function reapStaleWatchers(session: string, bin: string): void {
+// Transitional, for #584: before pluk 0.14's AttachOptions.rationguardArgs
+// (#748), attach had no way to pass watcher flags, so #563 composed
+// --diagnostics/--log-format into the --rationguard-bin string ahead of
+// `watch <session>`. pluk's own reap builds its pattern from the bin's words
+// immediately followed by `watch <session>`, so those old spliced-flag
+// watchers are invisible to it: without this reap, a re-attach after the
+// upgrade would leave the pre-upgrade watcher reading the same session —
+// with --rebuttal=send, typing rebuttals twice. Every watcher without spliced
+// flags, old or new, is pluk's own reap's job alone.
+//
+// The pattern requires at least one flag between the bin and `watch`
+// (`( --[^ ]+)+`), so it can never match the new form pluk spawns
+// (`<bin> watch <session> --run-dir=…` — flags after the session name), which
+// pluk scopes to one run dir for control-socket sessions (#750): a
+// same-named watcher in another run dir must survive a re-attach.
+//
+// Delete this reap (and the splitShellWords import above) one release after
+// the one shipping it: no spliced-form watcher can still be running then.
+function reapSplicedFlagWatchers(session: string, bin: string): void {
   const escapedSession = session.replace(/\./g, '\\.');
-  // Composed watcher flags sit between the bin words and `watch`
-  // (`<bin> --diagnostics=30 watch <session> …`); allow any run of them so
-  // the pattern matches a watcher spawned with different flags — or none.
-  const flagWords = '( --[^ ]+)*';
+  // Spliced watcher flags sit between the bin words and `watch`
+  // (`<bin> --diagnostics=30 watch <session> …`); require at least one, so
+  // the pattern stays off the new flag-after-session form pluk reaps itself.
+  const flagWords = '( --[^ ]+)+';
   const binWords = splitShellWords(bin).map(escapePgrepWord).join(' ');
-  // The bare `rationguard` form reaps watchers a PATH-resolved pluk spawn or
-  // a directly-run `rationguard watch` left behind; pluk's fallback pattern
-  // covers the flagless ones, this extends it to flagged ones.
+  // The bare `rationguard` form covers a PATH-spawned watcher an earlier
+  // attach left with flags spliced before `watch`.
   const patterns = new Set([
     `${binWords}${flagWords} watch ${escapedSession}( |$)`,
     `rationguard${flagWords} watch ${escapedSession}( |$)`,
@@ -465,15 +470,12 @@ function cmdAttach(positional: string[], flags: Record<string, string>): void {
   // pluk would trim it and fall back to the same PATH lookup.
   const flagBin = flags['rationguard-bin']?.trim();
   const envBin = process.env['PLUK_RATIONGUARD_BIN']?.trim();
-  // #563: pluk's attach() spawns the watcher with a fixed argument list and
-  // AttachOptions has no field for extra rationguard arguments — not in the
-  // @hivecommons/pluk 0.12.0 package-lock.json locks, nor through the latest
-  // 0.13.0. It does split the resolved --rationguard-bin into shell words
-  // ahead of `watch <session>`, though, so watcher flags composed into that
-  // string reach the spawned watcher: parseFlags accepts flags before the
-  // subcommand, `watch` allows both (COMMAND_FLAGS), and cmdWatch re-validates
-  // them on the way in. A bare --diagnostics keeps its bare form so the
-  // watcher applies its 60s default.
+  // pluk 0.14's AttachOptions.rationguardArgs (#748) forwards watcher flags
+  // after `watch <session>` and pluk's own arguments, so they no longer have
+  // to be spliced into --rationguard-bin — the #563 workaround, which hid the
+  // watcher from pluk's stale-watcher reap and forced rationguard to keep a
+  // reap of its own. A bare --diagnostics keeps its bare form so the watcher
+  // applies its 60s default.
   const watcherFlagArgs: string[] = [];
   if (flags['diagnostics'] !== undefined) {
     watcherFlagArgs.push(flags['diagnostics'] === 'true' ? '--diagnostics' : `--diagnostics=${flags['diagnostics']}`);
@@ -502,10 +504,9 @@ function cmdAttach(positional: string[], flags: Record<string, string>): void {
     if (!isDir) throw new Error(`--dir is not a directory: ${flags['dir']}`);
   }
   resolveRationguardBin(binSource);
-  // Reap from the bin alone BEFORE the flags are composed into it — see
-  // reapStaleWatchers: the kill must not depend on this attach's flag set.
-  reapStaleWatchers(session, binSource);
-  const rationguardBin = [binSource, ...watcherFlagArgs].join(' ');
+  // Reap the pre-0.17 spliced-flag form before attach() spawns the
+  // replacement — see reapSplicedFlagWatchers.
+  reapSplicedFlagWatchers(session, binSource);
 
   attach({
     session,
@@ -514,7 +515,8 @@ function cmdAttach(positional: string[], flags: Record<string, string>): void {
     cliArgs: flags['cli-args'],
     runDir: flags['run-dir'],
     rationguard: true,
-    rationguardBin,
+    rationguardBin: binSource,
+    rationguardArgs: watcherFlagArgs,
     rebuttal: (flags['rebuttal'] as 'log' | 'send') ?? 'log',
     noRaw: flags['no-raw'] === 'true',
     workDir: flags['dir'],

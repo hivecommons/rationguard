@@ -62,7 +62,8 @@ Read the counters in each `rationguard_diagnostics` line. In `--mode=watch`
 the line also carries the `@hivecommons/pluk` classifier's own health
 counters. In `--mode=subscribe` (the default, and what `attach` runs) it
 carries the counters of pluk's log reader instead (`linesRead`,
-`malformedLines`, `eventsFiltered`, `eventsEmitted`), which appear once the
+`malformedLines`, `unknownVersionLines`, `eventsFiltered`, `eventsEmitted`,
+`bytesBehindTail`, `logRotations`, `rotationGaps`), which appear once the
 watcher has started:
 
 | Counter | Meaning if it looks wrong |
@@ -74,6 +75,9 @@ watcher has started:
 | `bufferFlushedFull` grows quickly | Output volume is overflowing the buffer; matches may be split. Check for a runaway log loop in the agent. |
 | `linesRead` stays 0 (subscribe mode) | Nothing new has been appended to the session's log: pluk is not capturing, or `--run-dir`/`PLUK_RUN_DIR` points at the wrong directory. |
 | `malformedLines` grows (subscribe mode) | Lines in the session's log do not parse as pluk events and are dropped; check for a pluk version mismatch between the writer and `npm ls @hivecommons/pluk -g`, or another process writing to the log. |
+| `unknownVersionLines` grows (subscribe mode) | The log carries events from a newer `pluk watch` than this build understands (envelope `v` ahead of the reader); update `@hivecommons/pluk` so the newer events are not silently skipped. |
+| `bytesBehindTail` grows or stays high (subscribe mode) | The watcher is alive but reading the log slower than the agent writes it, so detections and rebuttals lag. `null` before the tail has started or when the log cannot be stat'd; 0 when caught up. |
+| `logRotations` / `rotationGaps` (subscribe mode) | `logRotations` counts in-place log rotations the tail resumed after — normal on its own. `rotationGaps` grows when a rotation got ahead of the subscriber and the lines in between were never delivered, so detections are silently missing; the watcher keeps running (rationguard does not enable pluk's `exitOnRotationGap`), so watch the counter rather than an exit. |
 | `eventsFiltered` / `eventsEmitted` (subscribe mode) | rationguard only asks for `raw_output` and `state_change`, so filtered events are normal. `eventsEmitted` growing with `flushCount` at 0 means state changes arrive but no raw output: pluk was started without raw lines (`--no-raw`, or `watch` without `--include-raw`). |
 | `linesSeen` stays 0 (watch mode) | pluk's classifier is seeing no input at all — the stream feeding `watch` is closed or stalled, so nothing can be detected. |
 | `classifyErrors` grows (watch mode) | pluk dropped lines whose classification threw; detection is silently missing output. |
