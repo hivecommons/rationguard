@@ -48,6 +48,11 @@ interface RunResult {
   status: number | null;
   stdout: string;
   stderr: string;
+  // The CLI child's pid. The attach reap tests derive their fake pgrep pids
+  // from it so they can never collide with the one process the reap must
+  // refuse to kill — the attach process itself (see "reaps a stale watcher
+  // from the bin alone").
+  pid: number;
 }
 
 function run(args: string[], input?: string, envOverrides?: Record<string, string>): RunResult {
@@ -58,7 +63,7 @@ function run(args: string[], input?: string, envOverrides?: Record<string, strin
     encoding: 'utf-8',
     timeout: 15_000,
   });
-  return { status: res.status, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
+  return { status: res.status, stdout: res.stdout ?? '', stderr: res.stderr ?? '', pid: res.pid };
 }
 
 function stripAnsi(s: string): string {
@@ -2426,14 +2431,19 @@ describe('attach (stubbed pluk toolchain)', () => {
     fs.mkdirSync(runDir, { recursive: true });
     const stubLog = path.join(attachDir, 'stub.log');
 
-    // pgrep reports a stale watcher (4242), a pid that dies before the kill
-    // lands (5252), and the attach process itself ($PPID): the reap must
-    // kill the first, swallow the second's failure, and never kill itself.
+    // pgrep reports a stale watcher, a pid that dies before the kill lands,
+    // and the attach process itself ($PPID): the reap must kill the first,
+    // swallow the second's failure, and never kill itself. The first two are
+    // derived from the CLI child's real pid ($PPID of every stub — they are
+    // all its children), not hardcoded: a hardcoded stale pid once collided
+    // with the CLI process's own pid on CI (build-and-test (24) at 67a494a),
+    // and the reap's self-exclusion — correctly — refused to kill the
+    // "stale watcher", so the `kill <stale>` assertion flaked.
     const stubs: Record<string, string> = {
       tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
       pluk: '#!/bin/sh\nexit 0\n',
-      pgrep: '#!/bin/sh\necho "pgrep $*" >> "$STUB_LOG"\necho 4242\necho 5252\necho "$PPID"\nexit 0\n',
-      kill: '#!/bin/sh\necho "kill $*" >> "$STUB_LOG"\ncase "$1" in 5252) exit 1;; esac\nexit 0\n',
+      pgrep: '#!/bin/sh\necho "pgrep $*" >> "$STUB_LOG"\necho $(($PPID + 1000))\necho $(($PPID + 2000))\necho "$PPID"\nexit 0\n',
+      kill: '#!/bin/sh\necho "kill $*" >> "$STUB_LOG"\nif [ "$1" -eq "$(($PPID + 2000))" ]; then exit 1; fi\nexit 0\n',
       rationguard: '#!/bin/sh\necho "rationguard $*" >> "$STUB_LOG"\nexit 0\n',
     };
     for (const [name, body] of Object.entries(stubs)) {
@@ -2450,6 +2460,10 @@ describe('attach (stubbed pluk toolchain)', () => {
 
     assert.strictEqual(res.status, 0, `stderr: ${res.stderr}`);
     const log = fs.readFileSync(stubLog, 'utf-8');
+    // The same pids the pgrep stub derives from the CLI child's pid — the
+    // arithmetic the stubs run, mirrored here for the assertions below.
+    const stalePid = res.pid + 1000;
+    const vanishingPid = res.pid + 2000;
     // The reap pattern is built from the bin words alone and tolerates any
     // flags between them and `watch` — it must not require this attach's
     // flag values to match (pluk's own narrower pattern still does).
@@ -2461,10 +2475,10 @@ describe('attach (stubbed pluk toolchain)', () => {
     // swallowed; the attach process itself is never a kill target.
     for (const line of log.split('\n')) {
       if (line.startsWith('kill ')) {
-        assert.ok(line === 'kill 4242' || line === 'kill 5252', `unexpected kill target: ${line}`);
+        assert.ok(line === `kill ${stalePid}` || line === `kill ${vanishingPid}`, `unexpected kill target: ${line}`);
       }
     }
-    assert.ok(log.includes('kill 4242'), `the stale watcher was not killed:\n${log}`);
+    assert.ok(log.includes(`kill ${stalePid}`), `the stale watcher was not killed:\n${log}`);
     // Flag forwarding itself is unchanged: the spawned watcher still gets them.
     assert.match(log, new RegExp(`rationguard --diagnostics=30 --log-format=json watch ${session} --run-dir=${runDir}`));
   });
@@ -2732,7 +2746,7 @@ function runEval(script: string, envOverrides?: Record<string, string>): RunResu
     encoding: 'utf-8',
     timeout: 15_000,
   });
-  return { status: res.status, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
+  return { status: res.status, stdout: res.stdout ?? '', stderr: res.stderr ?? '', pid: res.pid };
 }
 
 describe('check with a TTY stdin', () => {
@@ -3115,7 +3129,7 @@ describe('README Stop-hook recipe', () => {
       encoding: 'utf-8',
       timeout: 15_000,
     });
-    return { status: res.status, stdout: res.stdout ?? '', stderr: res.stderr ?? '' };
+    return { status: res.status, stdout: res.stdout ?? '', stderr: res.stderr ?? '', pid: res.pid };
   }
 
   it('extracts a runnable script that uses check --json and the project-source guard', () => {
