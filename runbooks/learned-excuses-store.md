@@ -36,9 +36,10 @@ empty state, which makes the loss permanent unless a copy was kept.
   resolved, rationguard refuses to persist anything instead of falling back to
   the working directory, so `add` records nothing.
 - Sighting counts stop growing although `check`/`watch` keep reporting
-  detections. Auto-learning is best-effort: when the process cannot write to
+  detections, or although the `hook` subcommand keeps challenging responses.
+  Auto-learning is best-effort: when the process cannot write to
   `~/.rationguard/` (permission denied, read-only filesystem, or the path is a
-  file rather than a directory) `check` and `watch` skip recording the
+  file rather than a directory) `check`, `hook` and `watch` skip recording the
   sighting silently and continue. Only `add` reports a write error.
 
 ## Diagnose
@@ -72,13 +73,26 @@ empty state, which makes the loss permanent unless a copy was kept.
    ```
 
    A read-only HOME (e.g. a sandboxed hook or container), an `EACCES` from
-   wrong ownership, or a plain file named `.rationguard` all make `check` and
-   `watch` skip recording. `watch` logs a `sighting_record_failed` event
+   wrong ownership, or a plain file named `.rationguard` all make `check`,
+   `hook` and `watch` skip recording. `watch` logs a `sighting_record_failed` event
    (`grep sighting_record_failed`) and `rationguard check --log-format=json`
    prints the same event on stderr; its `reason` is the errno code (`EACCES`,
    `EROFS`, `ENOSPC`) or `error`. Plain `check` stays silent because Stop hooks
    read stderr as the rebuttal. (A corrupt store that cannot be moved aside
    emits a `store_preserve_failed` event on stderr.)
+
+   `rationguard hook` never prints `sighting_record_failed`, with any flag,
+   because its stderr is the agent's next prompt. To get the reason for a
+   hook, run `check` as the same user, with the same `HOME` and in the same
+   sandbox or container as the hook:
+
+   ```sh
+   rationguard check --log-format=json 'This is too complex to fix right now'
+   ```
+
+   The sample text matches a built-in excuse, so `check` tries to record it
+   and prints the event if that fails. If the store is writable, this adds a
+   real sighting.
 
 ## Recover
 
