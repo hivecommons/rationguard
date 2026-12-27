@@ -1485,6 +1485,7 @@ describe('bounded stats (#diagnostics)', () => {
       inputErrors: 1,
       eventsEmitted: 5,
       emitErrors: 1,
+      outputErrors: 0,
       eventsFiltered: 0,
     };
     (watcher as unknown as { watchHandle: PlukWatchHandle }).watchHandle = {

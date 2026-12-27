@@ -23,7 +23,7 @@ export function isValidDiagnosticsSeconds(seconds: number): boolean {
 
 export function startDiagnostics(
   command: 'watch',
-  snapshot: () => Record<string, number>,
+  snapshot: () => Record<string, number | null>,
   flag: string | undefined,
   write: (line: string) => void = line => process.stderr.write(line + '\n'),
 ): () => void {
