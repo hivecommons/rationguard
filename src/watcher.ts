@@ -122,6 +122,27 @@ function sanitizeRebuttal(rebuttal: string): string {
 export type DeliveryFailureReason = 'tmux_not_found' | 'session_not_found' | 'tmux_error' | 'timeout' | 'control_socket';
 
 /**
+ * True when a failed `pluk-send` delivery was a timeout either way: killed by
+ * rationguard's own outer limit (`err.code === 'ETIMEDOUT'`), or stopped by
+ * pluk's inner per-command tmux limit (5 s in @hivecommons/pluk 0.14.0),
+ * which `pluk-send` surfaces as exit 1 with the timeout named on stderr
+ * (`failed to send to session "…": spawnSync tmux ETIMEDOUT`) instead of an
+ * ETIMEDOUT error (hivecommons/rationguard#595). Only the child's stderr is
+ * matched — never `err.message`, which embeds the rebuttal text on the failed
+ * command line — and only in pluk's inner-timeout shape (`spawnSync …
+ * ETIMEDOUT` with no `Command failed:` argv, which an ordinary non-zero tmux
+ * exit prefixes to the rebuttal text), so a rebuttal or session name that
+ * happens to contain the word cannot read as a timeout and suppress the tmux
+ * fallback.
+ */
+export function plukSendTimedOut(err: unknown): boolean {
+  const e = err as { code?: unknown; stderr?: unknown } | null;
+  if (e?.code === 'ETIMEDOUT') return true;
+  const stderr = String(e?.stderr ?? '');
+  return !stderr.includes('Command failed:') && /spawnSync .+ ETIMEDOUT/.test(stderr);
+}
+
+/**
  * Classify a tmux send-keys failure without copying any of its text: a
  * missing binary, a session or server that no longer exists, a call that did
  * not return in time, or anything else.
@@ -163,13 +184,14 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
     if (json) logDeliveryJson(session, 'pluk');
     return true;
   } catch (err) {
-    // pluk-send may have typed the text before it stalled, so sending it again
-    // through tmux could submit the rebuttal twice.
-    if ((err as NodeJS.ErrnoException).code === 'ETIMEDOUT') {
+    // pluk-send may have typed the text before it stalled — whether it was
+    // killed by the outer limit above or gave up on its own inner tmux limit
+    // — so sending it again through tmux could submit the rebuttal twice.
+    if (plukSendTimedOut(err)) {
       if (json) {
         logDeliveryJson(session, 'failed', 'timeout');
       } else {
-        console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: FAILED, pluk-send did not return within ${timeout}ms; not retrying through tmux`);
+        console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: FAILED, pluk-send timed out (no return within ${timeout}ms or pluk's own tmux limit); not retrying through tmux`);
       }
       return false;
     }

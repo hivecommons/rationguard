@@ -101,13 +101,15 @@ while any `failed` means a rebuttal was lost (`grep rebuttal_delivery` in
 logs, then see "Delivery failing"). A `failed` line also carries a bounded
 `reason`: `tmux_not_found` (tmux is not installed or not on `PATH`),
 `session_not_found` (the tmux session or server is gone), `timeout`
-(`pluk-send` or tmux did not return within 10s; a `pluk-send` timeout is not
-retried through tmux, because the text may already be typed, so check the
-pane and whether the tmux server is hung), `control_socket` (`pluk-send`
-failed and the run dir has a control socket for the session, so the tmux
-fallback was skipped to avoid typing into an unrelated tmux session of the
-same name; check the session's host, or remove `sessions/<name>.sock` from the
-run dir if it was left behind and the session is now on tmux), or `tmux_error`
+(`pluk-send` or tmux did not return within 10s, or `pluk-send` hit its own
+inner 5 s tmux limit and exited naming `ETIMEDOUT` on stderr; a `pluk-send`
+timeout is not retried through tmux, because the text may already be typed,
+so check the pane and whether the tmux server is hung), `control_socket`
+(`pluk-send` failed and the run dir has a control socket for the session, so
+the tmux fallback was skipped to avoid typing into an unrelated tmux session
+of the same name; check the session's host, or remove `sessions/<name>.sock`
+from the run dir if it was left behind and the session is now on tmux), or
+`tmux_error`
 (anything else; rerun without `--log-format=json`, where the
 `FAILED both methods` line carries the underlying tmux error).
 
