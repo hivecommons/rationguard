@@ -104,7 +104,12 @@ logs, then see "Delivery failing"). A `failed` line also carries a bounded
 (`pluk-send` or tmux did not return within 10s, or `pluk-send` hit its own
 inner 5 s tmux limit and exited naming `ETIMEDOUT` on stderr; a `pluk-send`
 timeout is not retried through tmux, because the text may already be typed,
-so check the pane and whether the tmux server is hung), or `tmux_error`
+so check the pane and whether the tmux server is hung), `control_socket`
+(`pluk-send` failed and the run dir has a control socket for the session, so
+the tmux fallback was skipped to avoid typing into an unrelated tmux session
+of the same name; check the session's host, or remove `sessions/<name>.sock`
+from the run dir if it was left behind and the session is now on tmux), or
+`tmux_error`
 (anything else; rerun without `--log-format=json`, where the
 `FAILED both methods` line carries the underlying tmux error).
 
@@ -135,7 +140,8 @@ degraded and may miss states it normally detects; fix the pattern file or the
 
 ## Delivery failing
 
-- `tmux has-session -t <session>` — the tmux session must still exist.
+- `tmux has-session -t <session>`: the tmux session must still exist (not
+  applicable to control-socket sessions, see `control_socket` above).
 - Confirm `pluk-send` resolves: rationguard prefers the copy bundled with its
   `@hivecommons/pluk` dependency, then falls back to `pluk-send` on `PATH`.
   `npm ls @hivecommons/pluk -g` shows which version is installed.

@@ -1,8 +1,9 @@
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync, lstatSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { check } from './checker.js';
 import { recordSightingIfEligible, REBUTTAL_SEND_CONFIDENCE_THRESHOLD } from './learner.js';
 import { logEvent } from './diagnostics.js';
@@ -58,6 +59,27 @@ function exactTarget(session: string): string {
 }
 
 /**
+ * True when pluk's run dir holds a control socket for the session, meaning the
+ * session does not live on tmux and a tmux session of the same name is
+ * unrelated. Mirrors `hasControlSocket` in pluk's control.ts and run-dir.ts,
+ * which the package root does not export: `<run-dir>/sessions/<name>.sock`,
+ * trusted only when owned by this user.
+ */
+function hasControlSocket(session: string, runDir?: string): boolean {
+  const root = runDir?.trim()
+    || process.env['PLUK_RUN_DIR']?.trim()
+    || (process.env['XDG_RUNTIME_DIR']
+      ? join(process.env['XDG_RUNTIME_DIR'], 'pluk')
+      : join(tmpdir(), `pluk-${process.getuid?.() ?? 'user'}`));
+  try {
+    const info = lstatSync(join(resolve(root), 'sessions', `${session}.sock`));
+    return info.isSocket() && (process.getuid === undefined || info.uid === process.getuid());
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Resolve the pluk-send binary that matches the @hivecommons/pluk version
  * this package actually depends on, instead of trusting whatever `pluk-send`
  * happens to be first on PATH — a shelled-out lookup can silently diverge
@@ -97,7 +119,7 @@ function sanitizeRebuttal(rebuttal: string): string {
 }
 
 /** Why the final delivery attempt failed, as a closed set so the JSON field stays bounded. */
-export type DeliveryFailureReason = 'tmux_not_found' | 'session_not_found' | 'tmux_error' | 'timeout';
+export type DeliveryFailureReason = 'tmux_not_found' | 'session_not_found' | 'tmux_error' | 'timeout' | 'control_socket';
 
 /**
  * True when a failed `pluk-send` delivery was a timeout either way: killed by
@@ -135,7 +157,7 @@ function logDeliveryJson(session: string, delivery: 'pluk' | 'tmux' | 'failed', 
   logEvent('rebuttal_delivery', delivery === 'failed' ? 'warn' : 'info', reason ? { session, delivery, reason } : { session, delivery });
 }
 
-function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, json = false, quiet = false): boolean {
+function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, json = false, quiet = false, runDir?: string): boolean {
   const rebuttal = sanitizeRebuttal(rebuttalRaw);
   if (!rebuttal) return false;
 
@@ -147,7 +169,11 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
     console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: trying pluk-send`);
   }
   try {
-    execFileSync(resolvePlukSendBin(), [`--session=${session}`, `--text=${rebuttal}`, '--enter'], execOpts);
+    // pluk-send has to look in the same run dir as the watcher: without it a
+    // control-socket session looks like a tmux one and pluk-send itself types
+    // into a same-named tmux session.
+    const env = runDir?.trim() ? { ...process.env, PLUK_RUN_DIR: runDir } : process.env;
+    execFileSync(resolvePlukSendBin(), [`--session=${session}`, `--text=${rebuttal}`, '--enter'], { ...execOpts, env });
     if (verbose) {
       console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: pluk-send succeeded`);
     }
@@ -168,6 +194,16 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
     const errMsg = err instanceof Error ? err.message : String(err);
     if (verbose) {
       console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: pluk-send failed: ${sanitizeForTerminal(errMsg).slice(0, 200)}`);
+    }
+    // A control-socket session is not on tmux, so send-keys could only reach
+    // an unrelated session that happens to share its name.
+    if (hasControlSocket(session, runDir)) {
+      if (json) {
+        logDeliveryJson(session, 'failed', 'control_socket');
+      } else {
+        console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: FAILED, pluk-send failed for a control-socket session; not falling back to tmux`);
+      }
+      return false;
     }
     if (!json && (verbose || !quiet)) {
       console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: pluk-send failed, falling back to tmux send-keys`);
@@ -502,7 +538,7 @@ export class Watcher extends EventEmitter {
           }
           this.rebuttalCooldowns.set(key, now);
           this.log(`sending rebuttal to ${this.opts.session}: "${this.safe(match.excuse.rebuttal.slice(0, 80))}..."`);
-          const ok = sendRebuttal(this.opts.session, match.excuse.rebuttal, this.verbose, this.opts.logFormat === 'json', this.opts.quiet);
+          const ok = sendRebuttal(this.opts.session, match.excuse.rebuttal, this.verbose, this.opts.logFormat === 'json', this.opts.quiet, this.opts.runDir);
           this.log(`rebuttal ${ok ? 'DELIVERED' : 'FAILED'}`);
           if (ok) {
             this.stats_.rebuttalSent++;
