@@ -53,7 +53,9 @@ are the ones that matter (the ones attached to the rebuttal-sending process).
 Re-attaching with different flags (or none) is safe: attach kills the watcher
 a previous attach left running for the session before spawning the new one,
 whatever flags either side carried, so the old watcher's counters are the ones
-that reset. A re-attach rejected up front (a `--dir` that is not a directory,
+that reset. The exception is a watcher that rationguard 0.16.0 attached with
+`--diagnostics` or `--log-format`: newer releases do not find it, so stop that
+`attach` (Ctrl+C) before re-attaching after an upgrade. A re-attach rejected up front (a `--dir` that is not a directory,
 a `--rationguard-bin` that does not resolve) fails before that kill, leaving
 the previous watcher running. An already-running attach-launched watcher you
 do not want to restart still needs the second-watcher procedure above.
@@ -62,7 +64,8 @@ Read the counters in each `rationguard_diagnostics` line. In `--mode=watch`
 the line also carries the `@hivecommons/pluk` classifier's own health
 counters. In `--mode=subscribe` (the default, and what `attach` runs) it
 carries the counters of pluk's log reader instead (`linesRead`,
-`malformedLines`, `eventsFiltered`, `eventsEmitted`), which appear once the
+`malformedLines`, `unknownVersionLines`, `eventsFiltered`, `eventsEmitted`,
+`logRotations`, `rotationGaps`, `bytesBehindTail`), which appear once the
 watcher has started:
 
 | Counter | Meaning if it looks wrong |
@@ -74,13 +77,16 @@ watcher has started:
 | `bufferFlushedFull` grows quickly | Output volume is overflowing the buffer; matches may be split. Check for a runaway log loop in the agent. |
 | `linesRead` stays 0 (subscribe mode) | Nothing new has been appended to the session's log: pluk is not capturing, or `--run-dir`/`PLUK_RUN_DIR` points at the wrong directory. |
 | `malformedLines` grows (subscribe mode) | Lines in the session's log do not parse as pluk events and are dropped; check for a pluk version mismatch between the writer and `npm ls @hivecommons/pluk -g`, or another process writing to the log. |
+| `unknownVersionLines` grows (subscribe mode) | The session's log is written by a newer pluk whose events this rationguard's bundled pluk does not understand, so they are skipped; upgrade rationguard. |
+| `rotationGaps` grows (subscribe mode) | The log was rotated past lines the watcher had not read yet, so that output was never checked. `logRotations` growing alone is normal. |
+| `bytesBehindTail` keeps growing (subscribe mode) | The watcher is alive but reads slower than the log is written, so detections arrive late. `0` is caught up; `null` means the log is not open yet or cannot be read. |
 | `eventsFiltered` / `eventsEmitted` (subscribe mode) | rationguard only asks for `raw_output` and `state_change`, so filtered events are normal. `eventsEmitted` growing with `flushCount` at 0 means state changes arrive but no raw output: pluk was started without raw lines (`--no-raw`, or `watch` without `--include-raw`). |
 | `linesSeen` stays 0 (watch mode) | pluk's classifier is seeing no input at all — the stream feeding `watch` is closed or stalled, so nothing can be detected. |
 | `classifyErrors` grows (watch mode) | pluk dropped lines whose classification threw; detection is silently missing output. |
 | `inputErrors` grows (watch mode) | The input stream itself is erroring (stdin read failures); pluk keeps going but sees less and less. |
 | `emitErrors` grows (watch mode) | rationguard's own event handler threw while pluk delivered an event, so the event was classified but never processed — the watcher is broken, not the agent. |
 | `eventsEmitted` (watch mode) | Events pluk handed to the watcher, including ones the handler threw on; compare with `linesSeen` to see how much input became events. |
-| `framesPolled`, `captureFailures`, `eventsFiltered` (watch mode) | Capture-mode/filter counters: rationguard runs pluk in stream mode with no filter, so these stay 0 and only a pluk upgrade changing that would move them. |
+| `framesPolled`, `captureFailures`, `eventsFiltered`, `outputErrors` (watch mode) | Capture-mode, filter and pluk-CLI counters: rationguard runs pluk in-process in stream mode with no filter, so these stay 0 and only a pluk upgrade changing that would move them. |
 
 Delivery fallbacks are also visible without `--verbose`: a failed `pluk-send`
 that falls back to tmux is always logged to stderr, and

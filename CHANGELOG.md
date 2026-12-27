@@ -4,6 +4,11 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- The bundled `@hivecommons/pluk` is bumped from 0.12.0 to 0.14.0. `attach` now warns when pluk could not confirm that the session's output is being captured, `attach` and `sessions` work with sessions that are not on tmux when their host serves a pluk control socket, `sessions --json` rows carry pluk's new monitoring fields, and `watch --diagnostics` lines carry its new counters (`unknownVersionLines`, `logRotations`, `rotationGaps` and `bytesBehindTail`, which can be `null`, in subscribe mode; `outputErrors` in watch mode) (#584).
+- `attach` leaves replacing the session's previous watcher to pluk instead of running its own copy of that step, so re-attaching a control-socket session no longer stops the watcher of a same-named session in another run dir. `--diagnostics` and `--log-format` now follow `watch <session>` on the watcher's command line instead of preceding it. **Upgrading from 0.16.0:** a watcher that 0.16.0 attached with either flag is not found by the new release; stop that `attach` (Ctrl+C) before re-attaching, or both watchers read the session and `--rebuttal=send` types rebuttals twice (#584).
+
 ## 0.16.0 - 2026-12-27
 
 ### Fixed
