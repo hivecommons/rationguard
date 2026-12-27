@@ -384,20 +384,29 @@ function escapePgrepWord(word: string): string {
 // with --rebuttal=send, typing rebuttals twice. Every watcher without spliced
 // flags, old or new, is pluk's own reap's job alone.
 //
-// The pattern requires at least one flag between the bin and `watch`
-// (`( --[^ ]+)+`), so it can never match the new form pluk spawns
+// The pattern requires at least one of the two flags #563 ever spliced
+// (`--diagnostics` or `--log-format`, bare or with a value) between the bin
+// and `watch`, so it does not match the new form pluk spawns
 // (`<bin> watch <session> --run-dir=…` — flags after the session name), which
 // pluk scopes to one run dir for control-socket sessions (#750): a
-// same-named watcher in another run dir must survive a re-attach.
+// same-named watcher in another run dir must survive a re-attach. Narrowing
+// the gap to exactly those two flags (the only ones #563's splice ever
+// inserted) shrinks it further, but does not close it: a hand-set bin that
+// itself carries one of the two ahead of `watch`
+// (`--rationguard-bin='rationguard --log-format=json'`) is spawned by pluk
+// with those words verbatim, so the bare-name pattern still matches such a
+// watcher in any run dir — a residual accepted for a transitional reap.
 //
 // Delete this reap (and the splitShellWords import above) one release after
 // the one shipping it: no spliced-form watcher can still be running then.
 function reapSplicedFlagWatchers(session: string, bin: string): void {
   const escapedSession = session.replace(/\./g, '\\.');
   // Spliced watcher flags sit between the bin words and `watch`
-  // (`<bin> --diagnostics=30 watch <session> …`); require at least one, so
-  // the pattern stays off the new flag-after-session form pluk reaps itself.
-  const flagWords = '( --[^ ]+)+';
+  // (`<bin> --diagnostics=30 watch <session> …`); match only #563's two
+  // flags there, bare or with a value, so the pattern stays off the new
+  // flag-after-session form pluk reaps itself (a bin that itself carries one
+  // of the two ahead of `watch` is the residual noted above).
+  const flagWords = '( --(diagnostics|log-format)(=[^ ]+)?)+';
   const binWords = splitShellWords(bin).map(escapePgrepWord).join(' ');
   // The bare `rationguard` form covers a PATH-spawned watcher an earlier
   // attach left with flags spliced before `watch`.

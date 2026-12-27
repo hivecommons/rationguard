@@ -2470,11 +2470,12 @@ describe('attach (stubbed pluk toolchain)', () => {
     const stalePid = res.pid + 1000;
     const vanishingPid = res.pid + 2000;
     // The reap pattern is built from the bin words alone and requires at
-    // least one spliced flag between them and `watch` — the pre-0.17 form
+    // least one of #563's two spliced flags (--diagnostics/--log-format,
+    // bare or with a value) between them and `watch` — the pre-0.17 form
     // pluk's own pattern cannot see — without depending on this attach's
     // flag values (pluk's own pattern covers the flagless new form).
     assert.ok(
-      log.includes(` -f rationguard( --[^ ]+)+ watch ${session}( |$)`),
+      log.includes(` -f rationguard( --(diagnostics|log-format)(=[^ ]+)?)+ watch ${session}( |$)`),
       `expected the spliced-flag reap pattern among the pgrep calls:\n${log}`,
     );
     // The stale watcher is killed; the vanished pid's failed kill is
@@ -2524,13 +2525,13 @@ describe('attach (stubbed pluk toolchain)', () => {
     const log = fs.readFileSync(stubLog, 'utf-8');
     // Both patterns come from the un-flagged bin: the wrapper's own words…
     assert.ok(
-      log.includes(` -f rationguard wrapped( --[^ ]+)+ watch ${session}( |$)`),
+      log.includes(` -f rationguard wrapped( --(diagnostics|log-format)(=[^ ]+)?)+ watch ${session}( |$)`),
       `expected the multi-word bin reap pattern among the pgrep calls:\n${log}`,
     );
-    // …and the bare PATH-spawned form, both requiring a spliced flag before
-    // `watch`.
+    // …and the bare PATH-spawned form, both requiring one of #563's two
+    // spliced flags before `watch`.
     assert.ok(
-      log.includes(` -f rationguard( --[^ ]+)+ watch ${session}( |$)`),
+      log.includes(` -f rationguard( --(diagnostics|log-format)(=[^ ]+)?)+ watch ${session}( |$)`),
       `expected the bare-name reap pattern among the pgrep calls:\n${log}`,
     );
     // pgrep found nothing: no kill happens, and the watcher still spawns.
@@ -2544,9 +2545,11 @@ describe('attach (stubbed pluk toolchain)', () => {
   // test/attach-security.test.js), so the only way rationguard can break
   // that is by issuing a pattern of its own that matches the NEW watcher
   // form (`<bin> watch <session> …`, flags after the session name). The
-  // transitional spliced-flag reap must require at least one flag between
-  // the bin and `watch`, so it can only ever match the pre-0.17 spliced
-  // form — never a watcher pluk spawned, whatever run dir it watches.
+  // transitional spliced-flag reap must require at least one of #563's two
+  // spliced flags between the bin and `watch`, so it matches only the
+  // pre-0.17 spliced form, not a watcher pluk spawned — the one residual
+  // being a hand-set bin that itself carries one of the two ahead of
+  // `watch`, which pluk spawns verbatim.
   it('issues no reap pattern that can match a new-form watcher of a same-named session in another run dir', () => {
     const session = 'attach-reap-scoped';
     const attachDir = path.join(sandbox, 'attach-reap-scoped-stubs');
@@ -2582,7 +2585,7 @@ describe('attach (stubbed pluk toolchain)', () => {
     // ahead of pluk's own pgrep calls in the log).
     const transitional = log
       .split('\n')
-      .filter(line => line.startsWith('pgrep ') && line.includes('( --[^ ]+)+'))
+      .filter(line => line.startsWith('pgrep ') && line.includes('( --(diagnostics|log-format)(=[^ ]+)?)+'))
       .map(line => line.slice(line.indexOf(' -f ') + 4));
     assert.ok(transitional.length > 0, `expected the transitional spliced-flag patterns among the pgrep calls:\n${log}`);
     // The old zero-or-more gap (the pre-#584 broad reap) matched the flagless
@@ -2845,13 +2848,13 @@ describe('attach (stubbed pluk toolchain)', () => {
       const escapePgrepWord = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const fake = path.join(path.dirname(stubLog), 'fake cli.mjs');
       assert.ok(
-        log.includes(` -f ${escapePgrepWord(process.execPath)} ${escapePgrepWord(fake)}( --[^ ]+)+ watch rgbin-self-reap( |$)`),
+        log.includes(` -f ${escapePgrepWord(process.execPath)} ${escapePgrepWord(fake)}( --(diagnostics|log-format)(=[^ ]+)?)+ watch rgbin-self-reap( |$)`),
         `expected the self-command reap pattern among the pgrep calls:\n${log}`,
       );
       // The bare PATH-spawned spliced form is reaped alongside it, and the
       // flags still reach the spawned watcher — after the session name now.
       assert.ok(
-        log.includes(` -f rationguard( --[^ ]+)+ watch rgbin-self-reap( |$)`),
+        log.includes(` -f rationguard( --(diagnostics|log-format)(=[^ ]+)?)+ watch rgbin-self-reap( |$)`),
         `expected the bare-name reap pattern among the pgrep calls:\n${log}`,
       );
       assert.match(log, /self watch rgbin-self-reap --run-dir=\S+ --cli=claude --rebuttal=log --diagnostics=30$/m);
