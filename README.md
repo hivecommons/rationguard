@@ -119,9 +119,10 @@ rationguard attach my-agent --cli=claude --no-raw
   (all those listed under [Prerequisites](#prerequisites)).
 - `--rationguard-bin=<cmd>` — override the rationguard command pluk launches
   (defaults to the running executable; `PLUK_RATIONGUARD_BIN` is honoured when
-  the flag is absent). A multi-word `<cmd>` is split into shell words and
-  followed by `watch <session>` and the watcher's flags, including
-  `--diagnostics` and `--log-format` when given.
+  the flag is absent). A multi-word `<cmd>` is split into shell words, and
+  `--diagnostics`/`--log-format` are forwarded through pluk's `rationguardArgs`
+  after `watch <session>`, so a wrapper `<cmd>` is launched with exactly its
+  own words ahead of `watch`.
 - `--diagnostics[=<seconds>]` — enable the spawned watcher's periodic health
   summary (the same opt-in, local-only counters `watch --diagnostics` prints;
   default 60s).

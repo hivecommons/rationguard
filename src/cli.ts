@@ -8,9 +8,22 @@ import type { ExcuseCategory, Excuse, RationguardEvent, SightingRecordFailedEven
 import { Watcher, isValidSessionName } from './watcher.js';
 import type { WatcherDetection } from './watcher.js';
 import { discoverSessions, attach, type SessionInfo } from '@hivecommons/pluk';
+// Deep import on purpose: the transitional spliced-flag reap below must split
+// a multi-word --rationguard-bin exactly the way pluk's attach() splits it
+// when it spawns the watcher, or the pattern here and the command line there
+// drift apart. resolveRationguardBin is deep-imported for the same reason:
+// cmdAttach pre-runs pluk's own bin resolution so a bin whose first word does
+// not resolve fails attach before the reap kills the session's running
+// watcher, and reusing the one implementation means the pre-check cannot
+// drift from the check that gates the spawn. pluk re-exports neither from its
+// index, so this is the only way to share the implementations instead of
+// maintaining lookalikes that can diverge.
+import { splitShellWords, resolveRationguardBin } from '@hivecommons/pluk/dist/attach.js';
 import { displayWidth, padEndDisplay, sanitizeForTerminal, stringifyForTerminal, stripTerminalEscapes } from './sanitize.js';
 import { logEvent, startDiagnostics } from './diagnostics.js';
 import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { COMMAND_FLAGS, parseFlags, rejectUnsupportedFlags, requirePathFlag, requireBooleanFlag, requireValueFlag, requireDiagnosticsSeconds, requireOneOf, requireWatchPatterns } from './flags.js';
 
 const ANSI_RED = '\x1b[31m';
@@ -351,6 +364,87 @@ function selfCommand(): string {
   return `${shellQuote(process.execPath)} ${shellQuote(process.argv[1] ?? '')}`;
 }
 
+// Escape one literal word for a pgrep -f ERE — the same character set pluk's
+// rationguardWatcherPattern escapes, so a pattern built here matches exactly
+// what one built there would.
+function escapePgrepWord(word: string): string {
+  return word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+// Kill the pre-0.17 spliced-flag watcher a previous attach left running for
+// this session before attach() spawns a fresh one.
+//
+// Transitional, for #584: before pluk 0.14's AttachOptions.rationguardArgs
+// (#748), attach had no way to pass watcher flags, so #563 composed
+// --diagnostics/--log-format into the --rationguard-bin string ahead of
+// `watch <session>`. pluk's own reap builds its pattern from the bin's words
+// immediately followed by `watch <session>`, so those old spliced-flag
+// watchers are invisible to it: without this reap, a re-attach after the
+// upgrade would leave the pre-upgrade watcher reading the same session —
+// with --rebuttal=send, typing rebuttals twice. Every watcher without spliced
+// flags, old or new, is pluk's own reap's job alone.
+//
+// The pattern requires at least one of the two flags #563 ever spliced
+// (`--diagnostics` or `--log-format`, bare or with a value) between the bin
+// and `watch`, so it does not match the new form pluk spawns
+// (`<bin> watch <session> --run-dir=…` — flags after the session name), which
+// pluk scopes to one run dir for control-socket sessions (#750): a
+// same-named watcher in another run dir must survive a re-attach. Narrowing
+// the gap to exactly those two flags (the only ones #563's splice ever
+// inserted) shrinks it further, but does not close it: a hand-set bin that
+// itself carries one of the two ahead of `watch`
+// (`--rationguard-bin='rationguard --log-format=json'`) is spawned by pluk
+// with those words verbatim, so the bare-name pattern still matches such a
+// watcher in any run dir — a residual accepted for a transitional reap.
+//
+// Delete this reap (and the splitShellWords import above) one release after
+// the one shipping it: no spliced-form watcher can still be running then.
+function reapSplicedFlagWatchers(session: string, bin: string): void {
+  const escapedSession = session.replace(/\./g, '\\.');
+  // Spliced watcher flags sit between the bin words and `watch`
+  // (`<bin> --diagnostics=30 watch <session> …`); match only #563's two
+  // flags there, bare or with a value, so the pattern stays off the new
+  // flag-after-session form pluk reaps itself (a bin that itself carries one
+  // of the two ahead of `watch` is the residual noted above).
+  const flagWords = '( --(diagnostics|log-format)(=[^ ]+)?)+';
+  const binWords = splitShellWords(bin).map(escapePgrepWord).join(' ');
+  // The bare `rationguard` form covers a PATH-spawned watcher an earlier
+  // attach left with flags spliced before `watch`.
+  const patterns = new Set([
+    `${binWords}${flagWords} watch ${escapedSession}( |$)`,
+    `rationguard${flagWords} watch ${escapedSession}( |$)`,
+  ]);
+  // pgrep -f alone matches every process on the host; restrict to the
+  // invoking user's, as pluk's reap does (the uid form of -u works on both
+  // procps and BSD/macOS pgrep).
+  const userScope = typeof process.getuid === 'function' ? ['-u', String(process.getuid())] : [];
+  const pids = new Set<string>();
+  for (const pattern of patterns) {
+    let existing = '';
+    try {
+      existing = execFileSync('pgrep', [...userScope, '-f', pattern], {
+        encoding: 'utf-8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+    } catch {
+      // pgrep exits 1 when nothing matches; a missing pgrep fails pluk's
+      // reap the same quiet way, and attach() still runs.
+      continue;
+    }
+    for (const pid of existing.trim().split('\n')) {
+      if (pid && pid !== String(process.pid)) pids.add(pid);
+    }
+  }
+  for (const pid of pids) {
+    try {
+      execFileSync('kill', [pid], { stdio: ['ignore', 'ignore', 'pipe'], encoding: 'utf-8' });
+    } catch {
+      // A watcher that exited since pgrep must not abort the attach — the
+      // same rule pluk's own reap follows.
+    }
+  }
+}
+
 function cmdAttach(positional: string[], flags: Record<string, string>): void {
   requireBooleanFlag('no-raw', flags['no-raw']);
   requireBooleanFlag('no-open', flags['no-open']);
@@ -385,8 +479,12 @@ function cmdAttach(positional: string[], flags: Record<string, string>): void {
   // pluk would trim it and fall back to the same PATH lookup.
   const flagBin = flags['rationguard-bin']?.trim();
   const envBin = process.env['PLUK_RATIONGUARD_BIN']?.trim();
-  // cmdWatch re-validates these on the way in. A bare --diagnostics keeps its
-  // bare form so the watcher applies its 60s default.
+  // pluk 0.14's AttachOptions.rationguardArgs (#748) forwards watcher flags
+  // after `watch <session>` and pluk's own arguments, so they no longer have
+  // to be spliced into --rationguard-bin — the #563 workaround, which hid the
+  // watcher from pluk's stale-watcher reap and forced rationguard to keep a
+  // reap of its own. A bare --diagnostics keeps its bare form so the watcher
+  // applies its 60s default.
   const watcherFlagArgs: string[] = [];
   if (flags['diagnostics'] !== undefined) {
     watcherFlagArgs.push(flags['diagnostics'] === 'true' ? '--diagnostics' : `--diagnostics=${flags['diagnostics']}`);
@@ -394,9 +492,31 @@ function cmdAttach(positional: string[], flags: Record<string, string>): void {
   if (flags['log-format'] !== undefined) {
     watcherFlagArgs.push(`--log-format=${flags['log-format']}`);
   }
-  // Passed as rationguardArgs, not composed into rationguardBin: attach() finds
-  // the session's previous watcher by its bin words followed by `watch`, so
-  // flags in the bin would hide a watcher started with a different flag set.
+  const binSource = flagBin || envBin || selfCommand();
+  // #563 rework: the reap below kills the session's running watcher, so every
+  // pluk-side failure we can detect here must fire BEFORE it, or a typo'd
+  // re-attach (--dir=/nonexistent, an unresolvable --rationguard-bin first
+  // word) leaves the session unmonitored and --rebuttal=send delivery stopped.
+  // The two cheap ones are checked with pluk's own rules and messages — the
+  // --dir existence check mirrors attach()'s, and resolveRationguardBin is the
+  // exact resolution that gates the spawn — so the same command line fails the
+  // same way it always did, just before the kill instead of after it.
+  if (flags['dir'] !== undefined) {
+    if (flags['dir'] === '') throw new Error('--dir requires a non-empty path');
+    const workDir = path.resolve(flags['dir']);
+    let isDir = false;
+    try {
+      isDir = fs.statSync(workDir).isDirectory();
+    } catch {
+      // missing or unreadable: reported below
+    }
+    if (!isDir) throw new Error(`--dir is not a directory: ${flags['dir']}`);
+  }
+  resolveRationguardBin(binSource);
+  // Reap the pre-0.17 spliced-flag form before attach() spawns the
+  // replacement — see reapSplicedFlagWatchers.
+  reapSplicedFlagWatchers(session, binSource);
+
   attach({
     session,
     cli: flags['cli'] ?? 'claude',
@@ -404,7 +524,7 @@ function cmdAttach(positional: string[], flags: Record<string, string>): void {
     cliArgs: flags['cli-args'],
     runDir: flags['run-dir'],
     rationguard: true,
-    rationguardBin: flagBin || envBin || selfCommand(),
+    rationguardBin: binSource,
     rationguardArgs: watcherFlagArgs,
     rebuttal: (flags['rebuttal'] as 'log' | 'send') ?? 'log',
     noRaw: flags['no-raw'] === 'true',
