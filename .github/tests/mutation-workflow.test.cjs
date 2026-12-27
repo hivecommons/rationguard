@@ -23,10 +23,13 @@
 //      not: the command test runner cannot see test-file changes, so a nightly
 //      that reuses the restored file reports last night's survivors verbatim,
 //      while a PR run must reuse it to fit its budget (#431).
+//   8. A non-pull-request run fails when any shard job produced no report
+//      (hivecommons/pluk#752).
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync, readdirSync } = require('node:fs');
 const { join, dirname, relative, sep } = require('node:path');
+const { spawnSync } = require('node:child_process');
 
 const ROOT = join(__dirname, '../..');
 const WORKFLOW = readFileSync(join(ROOT, '.github/workflows/mutation.yml'), 'utf8');
@@ -186,6 +189,46 @@ test('nightly Stryker step passes --force and the pull-request step does not', (
   const force = /npx stryker run\b[^\n]*\s--force(?:\s|$)/;
   assert.match(scalar(nightly[0], 'run'), force, 'without --force the nightly reuses the restored incremental file and never remeasures a survivor a new test now kills');
   assert.doesNotMatch(scalar(pullRequest[0], 'run'), force, 'a forced pull-request run cannot reuse the nightly seed and blows its budget');
+});
+
+// --- 8. a shard without a report turns the run red ---------------------------
+
+test('unmeasured job fails a non-pull-request run when a shard has no report', () => {
+  const start = WORKFLOW.indexOf('\n  unmeasured:\n');
+  assert.ok(start >= 0, 'mutation.yml must define an `unmeasured` job');
+  const job = WORKFLOW.slice(start + 1);
+  assert.match(job, /^ {4}needs: mutation$/m);
+  assert.match(job, /^ {4}if: \$\{\{ !cancelled\(\) && github\.event_name != 'pull_request' \}\}$/m);
+  assert.doesNotMatch(job, /continue-on-error:/);
+
+  const script = job.slice(job.indexOf('        run: |\n') + '        run: |\n'.length)
+    .split('\n').map(l => l.slice(10)).join('\n');
+  const run = (jobs, artifacts) => spawnSync('bash', ['-c', `gh() {
+  case "$3" in
+    */jobs) printf '%s\\n' "$JOBS" ;;
+    */artifacts) printf '%s\\n' "$ARTIFACTS" ;;
+    *) return 1 ;;
+  esac
+}
+${script}`], {
+    encoding: 'utf8',
+    env: { ...process.env, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: '1', JOBS: jobs.join('\n'), ARTIFACTS: artifacts.join('\n') },
+  });
+
+  const names = shards(HEAD).map(s => s.shard);
+  const jobs = [...names.map(n => `mutation (${n}, src/x.ts)`), 'comment', 'Every nightly shard produced a report'];
+  const reports = names.map(n => `mutation-report-${n}`);
+  const summaries = names.map(n => `mutation-summary-${n}`);
+
+  const all = run(jobs, [...reports, ...summaries]);
+  assert.equal(all.status, 0, all.stdout + all.stderr);
+
+  const partial = run(jobs, [...reports.slice(1), ...summaries]);
+  assert.equal(partial.status, 1, partial.stdout + partial.stderr);
+  assert.match(partial.stdout, new RegExp(`only ${names.length - 1} of ${names.length} shards`));
+
+  assert.equal(run(jobs, []).status, 1, 'no report at all must fail');
+  assert.equal(run(['comment'], []).status, 1, 'no shard jobs found must not pass');
 });
 
 // --- fixture self-test -------------------------------------------------------
