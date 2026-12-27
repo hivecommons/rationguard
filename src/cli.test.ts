@@ -2699,6 +2699,63 @@ describe('attach (stubbed pluk toolchain)', () => {
     assert.doesNotMatch(log, /^tmux /m);
   });
 
+  // Names on a control socket are only unique within a run dir, so attach must
+  // replace this run dir's watcher and leave a namesake elsewhere alone (#584).
+  it('re-attaching a control-socket session spares a same-named watcher in another run dir', async () => {
+    const session = 'attach-ctl';
+    const dir = path.join(sandbox, 'ctl');
+    const binDir = path.join(dir, 'bin');
+    // Short names: a unix socket path is limited to about 104 bytes on macOS.
+    const runDir = path.join(dir, 'a');
+    const otherRunDir = path.join(dir, 'b');
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.mkdirSync(path.join(runDir, 'sessions'), { recursive: true });
+    const stubLog = path.join(dir, 'stub.log');
+    fs.writeFileSync(stubLog, '');
+
+    // The process list the pgrep stub matches the pattern it is given against,
+    // as an ERE like the real one. The pids are above any real pid_max.
+    const watcherLine = (pid: number, rd: string) =>
+      `${pid} rationguard watch ${session} --run-dir=${rd} --cli=claude --rebuttal=log --diagnostics=30\n`;
+    const stalePid = 9000001;
+    const otherPid = 9000002;
+    const processList = path.join(dir, 'processes');
+    fs.writeFileSync(processList, watcherLine(stalePid, runDir) + watcherLine(otherPid, otherRunDir));
+    const stubs: Record<string, string> = {
+      pluk: '#!/bin/sh\nexit 0\n',
+      pgrep: '#!/bin/sh\nfor pattern; do :; done\nwhile read -r pid cmd; do\n  if printf "%s\\n" "$cmd" | grep -Eq -e "$pattern"; then echo "$pid"; fi\ndone < "$PROCESS_LIST"\n',
+      kill: '#!/bin/sh\necho "kill $*" >> "$STUB_LOG"\nexit 0\n',
+      rationguard: '#!/bin/sh\necho "rationguard $*" >> "$STUB_LOG"\nexit 0\n',
+    };
+    for (const [name, body] of Object.entries(stubs)) {
+      fs.writeFileSync(path.join(binDir, name), body, { mode: 0o755 });
+    }
+
+    // A separate process, because run() blocks this one while attach calls it.
+    const host = spawn(process.execPath, ['--input-type=module', '-e', `
+      import net from 'node:net';
+      net.createServer(socket => socket.once('data', () => socket.end(JSON.stringify({ ok: true, piped: true, backend: 'fake' }))))
+        .listen(${JSON.stringify(path.join(runDir, 'sessions', `${session}.sock`))}, () => console.log('listening'));
+    `], { stdio: ['ignore', 'pipe', 'inherit'] });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        host.stdout.once('data', () => resolve());
+        host.once('exit', code => reject(new Error(`fake session host exited with ${code}`)));
+      });
+      const res = run(
+        ['attach', session, '--no-open', `--run-dir=${runDir}`],
+        undefined,
+        { PATH: `${binDir}:${process.env['PATH'] ?? ''}`, STUB_LOG: stubLog, PROCESS_LIST: processList, PLUK_RATIONGUARD_BIN: 'rationguard' },
+      );
+      assert.strictEqual(res.status, 0, `stderr: ${res.stderr}`);
+      assert.match(stripAnsi(res.stderr), /Attaching to existing fake session: attach-ctl/);
+      const kills = fs.readFileSync(stubLog, 'utf-8').split('\n').filter(line => line.startsWith('kill '));
+      assert.deepStrictEqual(kills, [`kill ${stalePid}`], 'only the watcher in this run dir may be replaced');
+    } finally {
+      host.kill('SIGKILL');
+    }
+  });
+
   describe('rationguard command (#284)', () => {
     function setup(name: string) {
       const dir = path.join(sandbox, name);

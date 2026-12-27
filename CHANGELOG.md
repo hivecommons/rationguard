@@ -7,6 +7,7 @@ All notable changes to this project are documented in this file.
 ### Changed
 
 - `attach` now forwards `--diagnostics`/`--log-format` to the watcher it spawns through `@hivecommons/pluk` 0.14's new `AttachOptions.rationguardArgs`, after `watch <session>` and pluk's own arguments, instead of splicing them into the `--rationguard-bin` string ahead of `watch` (#563's workaround, which hid the watcher from pluk's stale-watcher reap and forced rationguard to keep a reap of its own). The bundled `@hivecommons/pluk` is bumped from 0.12.0 to 0.14.0, whose own reap is scoped to one run dir for control-socket sessions, so a same-named watcher in another run dir survives a re-attach; a slim transitional reap keeps replacing watchers spawned by rationguard ≤ 0.16 with flags spliced into the bin (invisible to pluk's pattern) and is dropped one release later. `watch --diagnostics` (subscribe mode) lines also gain pluk 0.14's log-reader counters `bytesBehindTail` (delivery lag; `null` before the tail starts), `unknownVersionLines`, `logRotations` and `rotationGaps`, now explained in the watch runbook (#584).
+- The bundled `@hivecommons/pluk` 0.14.0 also brings: `attach` now warns when pluk could not confirm that the session's output is being captured, `attach` and `sessions` work with sessions that are not on tmux when their host serves a pluk control socket, `sessions --json` rows carry pluk's new monitoring fields, and `watch --diagnostics` lines carry its new watch-mode counter `outputErrors` (#584).
 
 ## 0.16.0 - 2026-12-27
 

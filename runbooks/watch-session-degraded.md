@@ -53,7 +53,9 @@ are the ones that matter (the ones attached to the rebuttal-sending process).
 Re-attaching with different flags (or none) is safe: attach kills the watcher
 a previous attach left running for the session before spawning the new one,
 whatever flags either side carried, so the old watcher's counters are the ones
-that reset. A re-attach rejected up front (a `--dir` that is not a directory,
+that reset. A watcher that rationguard 0.16.0 attached with `--diagnostics` or
+`--log-format` (flags spliced into the spawned command, ahead of `watch`) is
+still found and replaced by the transitional reap. A re-attach rejected up front (a `--dir` that is not a directory,
 a `--rationguard-bin` that does not resolve) fails before that kill, leaving
 the previous watcher running. An already-running attach-launched watcher you
 do not want to restart still needs the second-watcher procedure above.
@@ -84,7 +86,7 @@ watcher has started:
 | `inputErrors` grows (watch mode) | The input stream itself is erroring (stdin read failures); pluk keeps going but sees less and less. |
 | `emitErrors` grows (watch mode) | rationguard's own event handler threw while pluk delivered an event, so the event was classified but never processed — the watcher is broken, not the agent. |
 | `eventsEmitted` (watch mode) | Events pluk handed to the watcher, including ones the handler threw on; compare with `linesSeen` to see how much input became events. |
-| `framesPolled`, `captureFailures`, `eventsFiltered` (watch mode) | Capture-mode/filter counters: rationguard runs pluk in stream mode with no filter, so these stay 0 and only a pluk upgrade changing that would move them. |
+| `framesPolled`, `captureFailures`, `eventsFiltered`, `outputErrors` (watch mode) | Capture-mode, filter and pluk-CLI counters: rationguard runs pluk in-process in stream mode with no filter, so these stay 0 and only a pluk upgrade changing that would move them. |
 
 Delivery fallbacks are also visible without `--verbose`: a failed `pluk-send`
 that falls back to tmux is always logged to stderr, and
