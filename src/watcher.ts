@@ -127,15 +127,19 @@ export type DeliveryFailureReason = 'tmux_not_found' | 'session_not_found' | 'tm
  * pluk's inner per-command tmux limit (5 s in @hivecommons/pluk 0.14.0),
  * which `pluk-send` surfaces as exit 1 with the timeout named on stderr
  * (`failed to send to session "…": spawnSync tmux ETIMEDOUT`) instead of an
- * ETIMEDOUT error (hivecommons/rationguard#595). Only the child's fixed
- * stderr is matched — never `err.message`, which embeds the rebuttal text on
- * the failed command line — so a rebuttal that happens to contain the word
- * cannot suppress the tmux fallback.
+ * ETIMEDOUT error (hivecommons/rationguard#595). Only the child's stderr is
+ * matched — never `err.message`, which embeds the rebuttal text on the failed
+ * command line — and only in pluk's inner-timeout shape (`spawnSync …
+ * ETIMEDOUT` with no `Command failed:` argv, which an ordinary non-zero tmux
+ * exit prefixes to the rebuttal text), so a rebuttal or session name that
+ * happens to contain the word cannot read as a timeout and suppress the tmux
+ * fallback.
  */
 export function plukSendTimedOut(err: unknown): boolean {
   const e = err as { code?: unknown; stderr?: unknown } | null;
   if (e?.code === 'ETIMEDOUT') return true;
-  return /ETIMEDOUT/.test(String(e?.stderr ?? ''));
+  const stderr = String(e?.stderr ?? '');
+  return !stderr.includes('Command failed:') && /spawnSync .+ ETIMEDOUT/.test(stderr);
 }
 
 /**

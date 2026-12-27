@@ -1136,6 +1136,13 @@ describe('plukSendTimedOut', () => {
     // err.message; a rebuttal containing the word must not read as a timeout.
     assert.strictEqual(plukSendTimedOut(new Error('Command failed: pluk-send --text=ETIMEDOUT everywhere --enter')), false);
   });
+  it('does not match the word in pluk-send stderr when it embeds a failed tmux argv', () => {
+    // pluk 0.14.0 prints `failed to send to session "…": ${err.message}`, and
+    // for an ordinary non-zero tmux exit that message is `Command failed:
+    // tmux send-keys … -- <rebuttal>` plus tmux's own stderr — so a rebuttal
+    // containing the word must not suppress the tmux fallback that way either.
+    assert.strictEqual(plukSendTimedOut({ stderr: 'Error: failed to send to session "s": Command failed: tmux send-keys -l -t =s: -- spawnSync tmux ETIMEDOUT\nno server running\n' }), false);
+  });
   it('is false for ordinary pluk-send failures and non-objects', () => {
     assert.strictEqual(plukSendTimedOut({ stderr: Buffer.from('Error: failed to send to session "test-session": no server running') }), false);
     assert.strictEqual(plukSendTimedOut(null), false);
