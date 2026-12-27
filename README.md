@@ -296,6 +296,8 @@ Claude Code runs [`Stop` hooks](https://code.claude.com/docs/en/hooks) each time
 
 The subcommand reads the hook payload from stdin, records eligible sightings exactly like `rationguard check`, and applies the same guards `watch --rebuttal=send` applies before challenging a response — one challenge per response (`stop_hook_active`), the 0.7 confidence floor, and never forwarding project-local excuses (`./.rationguard/` belongs to the checkout, so a cloned repo must not get to put text in front of Claude). When there is something to challenge it writes the rebuttals to stderr and exits 2; otherwise it exits 0 and prints nothing.
 
+**Check your version first.** rationguard 0.16.0 and earlier have no `hook` subcommand: they treat the word `hook` as text to check, print `Clean` and exit 0, so the hook never challenges anything and reports no error. If the test below does not exit 2, use the [script version](#script-version-auditable-alternative), which also works with 0.16.0.
+
 Test it by hand before registering:
 
 ```bash
