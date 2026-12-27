@@ -171,7 +171,8 @@ back to tmux is always logged as one line; add `--log-format=json` to emit
 bounded JSON lines (`rationguard_event`, `event`, `level`, `session`,
 `delivery`, `timestamp`) on stderr instead; `level` is `info` for a delivered
 rebuttal and `warn` for a lost one, and a `failed` delivery also carries a
-`reason` (`tmux_not_found`, `session_not_found`, `tmux_error` or `timeout`).
+`reason` (`tmux_not_found`, `session_not_found`, `tmux_error`, `timeout` or
+`control_socket`). A session with a pluk control socket never falls back to tmux.
 
 `check --log-format=json` likewise writes one bounded JSON line per match to
 stderr (`rationguard_event`, `event`, `level` (`info`), `category`,
