@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Added
+
+- `rationguard hook`: the Claude Code `Stop`, Codex `Stop` and Gemini CLI `AfterAgent` post-response hook as a subcommand, replacing the README bash script recipe (which keeps working and stays documented as an auditable alternative). It reads the hook JSON from stdin — `last_assistant_message` (Claude Code, Codex) or `prompt_response` (Gemini CLI), no `--cli` flag needed — records eligible sightings exactly like `check`, and applies the same guards `watch --rebuttal=send` applies before challenging: one challenge per response (`stop_hook_active`), the 0.7 confidence floor, and no project-local rebuttals. Qualifying rebuttals go to stderr with exit code 2 (which every supported CLI reads as "keep the agent working with stderr as feedback"); anything unparsable, clean or below the guards exits 0, failing open like the script did. Needs only Node.js — no `bash`, no `jq` (#598).
+
 ### Changed
 
 - `attach` now forwards `--diagnostics`/`--log-format` to the watcher it spawns through `@hivecommons/pluk` 0.14's new `AttachOptions.rationguardArgs`, after `watch <session>` and pluk's own arguments, instead of splicing them into the `--rationguard-bin` string ahead of `watch` (#563's workaround, which hid the watcher from pluk's stale-watcher reap and forced rationguard to keep a reap of its own). The bundled `@hivecommons/pluk` is bumped from 0.12.0 to 0.14.0, whose own reap is scoped to one run dir for control-socket sessions, so a same-named watcher in another run dir survives a re-attach; a slim transitional reap keeps replacing watchers spawned by rationguard ≤ 0.16 with flags spliced into the bin (invisible to pluk's pattern) and is dropped one release later. `watch --diagnostics` (subscribe mode) lines also gain pluk 0.14's log-reader counters `bytesBehindTail` (delivery lag; `null` before the tail starts), `unknownVersionLines`, `logRotations` and `rotationGaps`, now explained in the watch runbook (#584).

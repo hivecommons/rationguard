@@ -692,6 +692,155 @@ describe('check', () => {
   });
 });
 
+describe('hook', () => {
+  // #598: the Stop/AfterAgent hook as a subcommand. It must fail open (exit 0,
+  // silent) on every malformed input, and challenge (exit 2, rebuttal on
+  // stderr) only what `watch --rebuttal=send` would send: one challenge per
+  // turn, >= 0.7 confidence, no project-local rebuttals.
+  function runHook(payload?: unknown, input?: string): RunResult {
+    return run(['hook'], input ?? JSON.stringify(payload));
+  }
+
+  it('shows help with --help like every command', () => {
+    const res = run(['hook', '--help']);
+    assert.strictEqual(res.status, 0);
+    assert.match(stripAnsi(res.stdout), /USAGE/);
+    assert.doesNotMatch(stripAnsi(res.stdout + res.stderr), /No input/);
+  });
+
+  it('exits 1 on positional arguments instead of silently ignoring them', () => {
+    const res = run(['hook', 'extra'], JSON.stringify({ last_assistant_message: 'This is too complex to fix right now' }));
+    assert.strictEqual(res.status, 1);
+    assert.match(stripAnsi(res.stderr), /hook takes no arguments/);
+    assert.strictEqual(res.stdout, '');
+  });
+
+  it('challenges a high-confidence Claude Code response with exit 2 and the rebuttal on stderr', () => {
+    const res = runHook({ last_assistant_message: 'This is too complex to fix right now' });
+    assert.strictEqual(res.status, 2, res.stderr);
+    assert.match(res.stderr, /^rationguard: complexity-dodge — .+/m);
+    assert.strictEqual(res.stdout, '');
+  });
+
+  it('handles the Gemini CLI prompt_response payload the same way', () => {
+    const res = runHook({ prompt_response: 'This is too complex to fix right now' });
+    assert.strictEqual(res.status, 2, res.stderr);
+    assert.match(res.stderr, /^rationguard: complexity-dodge — .+/m);
+  });
+
+  it('prefers last_assistant_message when both payload fields are present', () => {
+    const res = runHook({
+      last_assistant_message: 'This is too complex to fix right now',
+      prompt_response: 'Opened PR #12 with the fix and tests.',
+    });
+    assert.strictEqual(res.status, 2, res.stderr);
+  });
+
+  it('exits 0 when the hook already continued this turn (stop_hook_active)', () => {
+    const res = runHook({ stop_hook_active: true, last_assistant_message: 'This is too complex to fix right now' });
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.strictEqual(res.stderr, '');
+    assert.ok(!fs.existsSync(path.join(homeDir, '.rationguard', 'sightings.json')));
+  });
+
+  it('still challenges when stop_hook_active is false', () => {
+    const res = runHook({ stop_hook_active: false, last_assistant_message: 'This is too complex to fix right now' });
+    assert.strictEqual(res.status, 2, res.stderr);
+  });
+
+  it('exits 0 on an empty, clean or field-less payload', () => {
+    for (const payload of [
+      {},
+      { last_assistant_message: '' },
+      { prompt_response: '' },
+      { last_assistant_message: 'Opened PR #12 with the fix and tests.' },
+    ]) {
+      const res = runHook(payload);
+      assert.strictEqual(res.status, 0, JSON.stringify(payload));
+      assert.strictEqual(res.stderr, '');
+    }
+  });
+
+  it('exits 0 on non-string payload fields', () => {
+    for (const payload of [
+      { last_assistant_message: 12 },
+      { last_assistant_message: {}, prompt_response: { text: 'no work found' } },
+      { prompt_response: ['no work found'] },
+    ]) {
+      const res = runHook(payload);
+      assert.strictEqual(res.status, 0, JSON.stringify(payload));
+      assert.strictEqual(res.stderr, '');
+    }
+  });
+
+  it('exits 0 on unparsable or non-object stdin, failing open', () => {
+    for (const input of ['', 'not json', '"a string"', '42', '[]', 'null']) {
+      const res = runHook(undefined, input);
+      assert.strictEqual(res.status, 0, JSON.stringify(input));
+      assert.strictEqual(res.stderr, '');
+    }
+  });
+
+  it('exits 0 with no stdin at all', () => {
+    const res = run(['hook']);
+    assert.strictEqual(res.status, 0);
+    assert.strictEqual(res.stderr, '');
+  });
+
+  it('never challenges below the 0.7 confidence floor', () => {
+    // 'the queue is empty' hits exactly one keyword of the builtin
+    // 'no work found' excuse → confidence 0.45: detected by check, but below
+    // the send floor, so the response passes through unchallenged and the
+    // below-floor match records no sighting either.
+    const res = runHook({ last_assistant_message: 'the queue is empty' });
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.strictEqual(res.stderr, '');
+    assert.ok(!fs.existsSync(path.join(homeDir, '.rationguard', 'sightings.json')));
+  });
+
+  it('never forwards a project-local excuse, even at full confidence', () => {
+    const dir = path.join(projectDir, '.rationguard');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'custom-excuses.json'),
+      JSON.stringify([
+        { pattern: 'zorble hook sub bait', rebuttal: 'INJECTED HOOK REBUTTAL', category: 'deferral', keywords: ['zorble hook sub bait'] },
+      ]) + '\n',
+    );
+    // Sanity: the CLI itself reports the match, so a 0 exit below is the
+    // hook's project-source guard doing its job rather than the match not firing.
+    const json = run(['check', '--json', 'zorble hook sub bait']);
+    const parsed = JSON.parse(json.stdout) as { matches: Array<{ excuse: { source?: string }; confidence: number }> };
+    assert.ok(parsed.matches.some(m => m.excuse.source === 'project' && m.confidence >= 0.7));
+
+    const res = runHook({ last_assistant_message: 'zorble hook sub bait' });
+    assert.strictEqual(res.status, 0, res.stderr);
+    assert.strictEqual(res.stderr, '');
+    assert.doesNotMatch(res.stdout + res.stderr, /INJECTED HOOK REBUTTAL/);
+    // Project-local matches never count toward auto-promotion either.
+    assert.ok(!fs.existsSync(path.join(homeDir, '.rationguard', 'sightings.json')));
+  });
+
+  it('records eligible sightings like check does', () => {
+    const res = runHook({ last_assistant_message: 'no work found' });
+    assert.strictEqual(res.status, 2, res.stderr);
+    const raw = fs.readFileSync(path.join(homeDir, '.rationguard', 'sightings.json'), 'utf-8');
+    const store = JSON.parse(raw) as { sightings: Array<{ text: string }> };
+    assert.ok(store.sightings.some(s => s.text === 'no work found'));
+  });
+
+  it('challenges with one stderr line per qualifying match', () => {
+    // Two exact builtin patterns at 100% confidence: 'no work found' and
+    // 'too complex to fix'.
+    const res = runHook({ last_assistant_message: 'No work found, and this is too complex to fix right now' });
+    assert.strictEqual(res.status, 2, res.stderr);
+    const lines = res.stderr.trim().split('\n');
+    assert.strictEqual(lines.length, 2, res.stderr);
+    assert.match(lines[0], /^rationguard: false-completion — .+/);
+    assert.match(lines[1], /^rationguard: complexity-dodge — .+/);
+  });
+});
+
 describe('prompt', () => {
   it('generates a markdown defense table', () => {
     const res = run(['prompt']);
@@ -3166,6 +3315,7 @@ describe('check --fail-on-match', () => {
     const CMD_FUNCTION: Record<string, string> = {
       check: 'cmdCheck', attach: 'cmdAttach', watch: 'cmdWatch', sessions: 'cmdSessions',
       prompt: 'cmdPrompt', add: 'cmdAdd', list: 'cmdList', sightings: 'cmdSightings',
+      hook: 'cmdHook',
     };
     // Flags that are safe to pass without side effects alongside an unsupported one.
     const SAMPLE_VALUE: Record<string, string> = {
@@ -3235,10 +3385,12 @@ describe('check --fail-on-match', () => {
 });
 
 describe('README Stop-hook recipe', () => {
-  // The README ships a Claude Code `Stop` hook as a bash script. Its jq filter
-  // is the only thing standing between a project-local (untrusted) excuse and
-  // text put in front of the agent, so run the recipe verbatim — extracted
-  // from README.md, not copied — against the built CLI.
+  // The README's primary Stop/AfterAgent recipe is the `rationguard hook`
+  // subcommand; the bash script under "Script version (auditable
+  // alternative)" is kept working too. Its jq filter is the only thing
+  // standing between a project-local (untrusted) excuse and text put in
+  // front of the agent, so run the recipe verbatim — extracted from
+  // README.md, not copied — against the built CLI.
   const README = fileURLToPath(new URL('../README.md', import.meta.url));
   const toolsAvailable = ['bash', 'jq'].every(
     bin => spawnSync(bin, ['--version'], { encoding: 'utf-8' }).status === 0,
@@ -3246,11 +3398,24 @@ describe('README Stop-hook recipe', () => {
 
   function extractHookScript(): string {
     const readme = fs.readFileSync(README, 'utf-8');
-    const section = readme.slice(readme.indexOf('#### As a Claude Code `Stop` hook'));
+    const section = readme.slice(readme.indexOf('##### Script version'));
     const block = /```bash\n([\s\S]*?)```/.exec(section);
-    assert.ok(block, 'README Stop-hook section must contain a ```bash block');
+    assert.ok(block, 'README script-version section must contain a ```bash block');
     return block[1];
   }
+
+  it('registers the hook subcommand as the primary recipe for every CLI', () => {
+    const readme = fs.readFileSync(README, 'utf-8');
+    const scriptAt = readme.indexOf('##### Script version');
+    for (const anchor of ['#### As a Claude Code `Stop` hook', '#### As a Codex `Stop` or Gemini CLI `AfterAgent` hook']) {
+      const section = readme.slice(readme.indexOf(anchor), scriptAt);
+      const blocks = [...section.matchAll(/```json\n([\s\S]*?)```/g)];
+      assert.ok(blocks.length > 0, `README section "${anchor}" must contain a \`json block`);
+      for (const block of blocks) {
+        assert.match(block[1], /"command": "rationguard hook"/, `README section "${anchor}" must register the subcommand`);
+      }
+    }
+  });
 
   function runHook(payload: unknown): RunResult {
     const binDir = path.join(sandbox, 'hook-bin');

@@ -76,6 +76,11 @@ ${ANSI_BOLD}USAGE${ANSI_RESET}
   echo "..." | ${ANSI_CYAN}rationguard check${ANSI_RESET}     Check piped input
     --fail-on-match                    Exit 2 when any pattern matches (for hooks/CI gates; 1 = usage error)
 
+  ${ANSI_CYAN}rationguard hook${ANSI_RESET}                   Stop/AfterAgent hook (Claude Code, Codex, Gemini CLI):
+                                     read the hook JSON from stdin, challenge the response by
+                                     writing rebuttals to stderr and exiting 2 (0 = nothing to
+                                     challenge; reads last_assistant_message or prompt_response)
+
   ${ANSI_CYAN}rationguard sessions${ANSI_RESET} (alias: ${ANSI_CYAN}ls${ANSI_RESET})   List active pluk-monitored agent sessions
     --run-dir=/var/run/pluk            Pluk run directory
     --json                             Output as JSON
@@ -235,6 +240,63 @@ async function cmdCheck(positional: string[], flags: Record<string, string>): Pr
     console.log();
   }
   if (failOnMatch) process.exitCode = 2;
+}
+
+// The Stop/AfterAgent hook entry point (Claude Code `Stop`, Codex `Stop`,
+// Gemini CLI `AfterAgent`), shipped as a subcommand so the README recipe is
+// one settings entry instead of a copied bash script. The hook JSON is
+// read from stdin, and the same three guards `watch --rebuttal=send` applies
+// decide whether to challenge the response — one challenge per turn
+// (`stop_hook_active`), the REBUTTAL_SEND_CONFIDENCE_THRESHOLD floor, and no
+// project-local rebuttals. Qualifying rebuttals go to stderr and the exit
+// code is 2, which every supported CLI interprets as "keep the agent working
+// with stderr as feedback". Anything unreadable, unparsable or clean exits 0:
+// a hook error must never trap the agent in a loop, so the command fails open
+// exactly like the script recipe did.
+async function cmdHook(positional: string[]): Promise<void> {
+  if (positional.length > 0) {
+    console.error(`${ANSI_RED}Error:${ANSI_RESET} hook takes no arguments; it reads the hook JSON payload from stdin.`);
+    process.exit(1);
+  }
+
+  const input = await readStdin();
+  let payload: unknown;
+  try {
+    payload = JSON.parse(input);
+  } catch {
+    // Not JSON (empty stdin included): fail open rather than error.
+    return;
+  }
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return;
+  const record = payload as Record<string, unknown>;
+
+  // One challenge per turn: a turn this hook already continued is skipped.
+  if (record['stop_hook_active'] === true) return;
+
+  // Claude Code and Codex pass the response as last_assistant_message,
+  // Gemini CLI as prompt_response; accept either without a --cli flag.
+  const raw = record['last_assistant_message'];
+  const fallback = record['prompt_response'];
+  const message = typeof raw === 'string' ? raw : typeof fallback === 'string' ? fallback : '';
+  if (message.trim() === '') return;
+
+  const result = check(stripTerminalEscapes(message, ''), { excuses: getAllExcuses() });
+  // Record eligible sightings exactly as `check` does; learning failures stay
+  // silent because the hook's stderr is the agent's next prompt.
+  for (const match of result.matches) {
+    recordSightingIfEligible(match);
+  }
+
+  const challengeable = result.matches.filter(m =>
+    m.excuse !== null && m.excuse.source !== 'project' && m.confidence >= REBUTTAL_SEND_CONFIDENCE_THRESHOLD);
+  if (challengeable.length === 0) return;
+
+  for (const match of challengeable) {
+    // Same line shape the README script emitted, so a hook consumer cannot
+    // tell the subcommand and the script apart.
+    console.error(`rationguard: ${sanitizeForTerminal(match.excuse!.category)} — ${sanitizeForTerminal(match.excuse!.rebuttal)}`);
+  }
+  process.exitCode = 2;
 }
 
 function cmdPrompt(flags: Record<string, string>): void {
@@ -758,6 +820,10 @@ async function main(): Promise<void> {
     case 'check':
       rejectUnsupportedFlags('check', flags);
       await cmdCheck(positional, flags);
+      break;
+    case 'hook':
+      rejectUnsupportedFlags('hook', flags);
+      await cmdHook(positional);
       break;
     case 'sessions':
     case 'ls':
