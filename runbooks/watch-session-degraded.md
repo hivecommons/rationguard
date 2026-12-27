@@ -101,9 +101,10 @@ while any `failed` means a rebuttal was lost (`grep rebuttal_delivery` in
 logs, then see "Delivery failing"). A `failed` line also carries a bounded
 `reason`: `tmux_not_found` (tmux is not installed or not on `PATH`),
 `session_not_found` (the tmux session or server is gone), `timeout`
-(`pluk-send` or tmux did not return within 10s; a `pluk-send` timeout is not
-retried through tmux, because the text may already be typed, so check the
-pane and whether the tmux server is hung), or `tmux_error`
+(`pluk-send` or tmux did not return within 10s, or `pluk-send` hit its own
+inner 5 s tmux limit and exited naming `ETIMEDOUT` on stderr; a `pluk-send`
+timeout is not retried through tmux, because the text may already be typed,
+so check the pane and whether the tmux server is hung), or `tmux_error`
 (anything else; rerun without `--log-format=json`, where the
 `FAILED both methods` line carries the underlying tmux error).
 

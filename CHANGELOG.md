@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- `watch --rebuttal=send` no longer retries a rebuttal through tmux after the bundled `pluk-send` hit its own inner 5 s per-command tmux limit: pluk-send catches that timeout and exits 1 naming `ETIMEDOUT` on stderr instead of running up against rationguard's outer 10 s limit, so the #588 guard (`err.code === 'ETIMEDOUT'`) missed it and the fallback could type the rebuttal twice. Both timeout shapes are now reported as `reason: "timeout"` with no tmux fallback, reading only the child's fixed stderr so a rebuttal containing the word cannot suppress the fallback (#595).
+
 ### Changed
 
 - `attach` now forwards `--diagnostics`/`--log-format` to the watcher it spawns through `@hivecommons/pluk` 0.14's new `AttachOptions.rationguardArgs`, after `watch <session>` and pluk's own arguments, instead of splicing them into the `--rationguard-bin` string ahead of `watch` (#563's workaround, which hid the watcher from pluk's stale-watcher reap and forced rationguard to keep a reap of its own). The bundled `@hivecommons/pluk` is bumped from 0.12.0 to 0.14.0, whose own reap is scoped to one run dir for control-socket sessions, so a same-named watcher in another run dir survives a re-attach; a slim transitional reap keeps replacing watchers spawned by rationguard ≤ 0.16 with flags spliced into the bin (invisible to pluk's pattern) and is dropped one release later. `watch --diagnostics` (subscribe mode) lines also gain pluk 0.14's log-reader counters `bytesBehindTail` (delivery lag; `null` before the tail starts), `unknownVersionLines`, `logRotations` and `rotationGaps`, now explained in the watch runbook (#584).

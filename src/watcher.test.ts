@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Watcher, createWatcher, resolvePlukSendBin, emptyWatcherStats, classifyTmuxFailure, patternWarnReason, type WatcherDetection, type WatcherOptions } from './watcher.js';
+import { Watcher, createWatcher, resolvePlukSendBin, emptyWatcherStats, classifyTmuxFailure, plukSendTimedOut, patternWarnReason, type WatcherDetection, type WatcherOptions } from './watcher.js';
 import type { PlukEvent, Subscriber, WatchHandle as PlukWatchHandle, WatchStats as PlukWatchStats } from '@hivecommons/pluk';
 
 // The Watcher reads user excuses from $HOME/.rationguard and project excuses
@@ -1020,6 +1020,65 @@ describe('rebuttal delivery logging without --verbose', () => {
     });
   }
 
+  it('reports a pluk-send inner tmux timeout as a failed delivery with reason=timeout', () => {
+    // pluk's own 5 s per-command tmux limit fires before rationguard's outer
+    // limit: pluk-send catches it and exits 1 naming ETIMEDOUT on stderr, so
+    // the guard must read the child's stderr, not only err.code (#595).
+    const innerTimeoutDir = fs.mkdtempSync(path.join(sandbox, 'pluk-inner-timeout-'));
+    const innerTimeoutPluk = path.join(innerTimeoutDir, 'pluk-send');
+    fs.writeFileSync(innerTimeoutPluk, `#!/bin/sh\nprintf '%s\\n' 'Error: failed to send to session "test-session": spawnSync tmux ETIMEDOUT' >&2\nexit 1\n`);
+    fs.chmodSync(innerTimeoutPluk, 0o755);
+    // tmuxBinDir's fake records any call, so a stray tmux retry is caught.
+    process.env['PATH'] = tmuxBinDir;
+    process.env['RATIONGUARD_PLUK_SEND_BIN'] = innerTimeoutPluk;
+    fs.rmSync(tmuxArgsFile, { force: true });
+    const logs: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => { logs.push(args.join(' ')); };
+    try {
+      const { watcher, detections } = makeWatcher({ rebuttal: 'send', logFormat: 'json' });
+      const w = internals(watcher);
+      w.handleEvent(rawOutput('test-session', 'no work found'));
+      w.handleEvent(stateChange('test-session', 'working', 'idle'));
+      watcher.stop();
+      assert.deepStrictEqual(detections[0].failedRebuttals, ['no work found']);
+      assert.strictEqual(watcher.stats().rebuttalFailed, 1);
+    } finally {
+      console.error = originalError;
+    }
+    assert.strictEqual(logs.length, 1);
+    const line = JSON.parse(logs[0]) as Record<string, unknown>;
+    assert.strictEqual(line['delivery'], 'failed');
+    assert.strictEqual(line['reason'], 'timeout');
+    assert.ok(!logs[0].includes('spawnSync'), 'pluk-send stderr must not leak into the event');
+    assert.ok(!fs.existsSync(tmuxArgsFile), 'no tmux retry after pluk-send inner tmux timeout');
+  });
+
+  it('falls back to tmux when pluk-send exits 1 without a timeout on stderr', () => {
+    const ordinaryFailDir = fs.mkdtempSync(path.join(sandbox, 'pluk-ordinary-fail-'));
+    const ordinaryFailPluk = path.join(ordinaryFailDir, 'pluk-send');
+    fs.writeFileSync(ordinaryFailPluk, `#!/bin/sh\nprintf '%s\\n' 'Error: failed to send to session "test-session": no server running' >&2\nexit 1\n`);
+    fs.chmodSync(ordinaryFailPluk, 0o755);
+    process.env['PATH'] = tmuxBinDir;
+    process.env['RATIONGUARD_PLUK_SEND_BIN'] = ordinaryFailPluk;
+    fs.rmSync(tmuxArgsFile, { force: true });
+    const logs: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => { logs.push(args.join(' ')); };
+    try {
+      const { watcher } = makeWatcher({ rebuttal: 'send', logFormat: 'json' });
+      const w = internals(watcher);
+      w.handleEvent(rawOutput('test-session', 'no work found'));
+      w.handleEvent(stateChange('test-session', 'working', 'idle'));
+      watcher.stop();
+    } finally {
+      console.error = originalError;
+    }
+    const line = JSON.parse(logs[0]) as Record<string, unknown>;
+    assert.strictEqual(line['delivery'], 'tmux');
+    assert.ok(fs.existsSync(tmuxArgsFile), 'a pluk-send failure without a timeout still falls back to tmux');
+  });
+
   it('emits delivery=pluk in json log format when pluk-send succeeds', () => {
     process.env['PATH'] = `${binDir}:${savedPath}`;
     process.env['RATIONGUARD_PLUK_SEND_BIN'] = fakePlukSend;
@@ -1058,6 +1117,30 @@ describe('classifyTmuxFailure', () => {
     assert.strictEqual(classifyTmuxFailure(null), 'tmux_error');
     assert.strictEqual(classifyTmuxFailure('boom'), 'tmux_error');
     assert.strictEqual(classifyTmuxFailure(new Error('exit 1')), 'tmux_error');
+  });
+});
+
+describe('plukSendTimedOut', () => {
+  it('maps an outer ETIMEDOUT code to a timeout', () => {
+    assert.strictEqual(plukSendTimedOut(Object.assign(new Error('spawnSync pluk-send ETIMEDOUT'), { code: 'ETIMEDOUT' })), true);
+  });
+  it('reads pluk-send inner tmux timeouts from a Buffer stderr', () => {
+    const stderr = 'Error: failed to send to session "test-session": spawnSync tmux ETIMEDOUT\n';
+    assert.strictEqual(plukSendTimedOut({ stderr: Buffer.from(stderr) }), true);
+  });
+  it('reads pluk-send inner tmux timeouts from a string stderr', () => {
+    assert.strictEqual(plukSendTimedOut({ stderr: 'Error: failed to send to session "test-session": spawnSync tmux ETIMEDOUT' }), true);
+  });
+  it('does not match the word in err.message, which embeds the rebuttal text', () => {
+    // execFileSync puts the failed argv (including --text=<rebuttal>) in
+    // err.message; a rebuttal containing the word must not read as a timeout.
+    assert.strictEqual(plukSendTimedOut(new Error('Command failed: pluk-send --text=ETIMEDOUT everywhere --enter')), false);
+  });
+  it('is false for ordinary pluk-send failures and non-objects', () => {
+    assert.strictEqual(plukSendTimedOut({ stderr: Buffer.from('Error: failed to send to session "test-session": no server running') }), false);
+    assert.strictEqual(plukSendTimedOut(null), false);
+    assert.strictEqual(plukSendTimedOut('boom'), false);
+    assert.strictEqual(plukSendTimedOut(new Error('exit 1')), false);
   });
 });
 
