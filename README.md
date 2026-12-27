@@ -294,6 +294,8 @@ Claude Code runs [`Stop` hooks](https://code.claude.com/docs/en/hooks) each time
 }
 ```
 
+The `hook` subcommand is newer than the published releases: 0.16.0 and earlier do not have it — it sits under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) until the next version ships. On those versions `rationguard hook` does not error: the word `hook` is treated as text to check, the run prints `✓ Clean` and exits 0, so a hook registered this way is silently off. Check that `rationguard --help` lists `hook` before registering, or run the hand test below. On 0.16.0 and earlier, use the [script version](#script-version-auditable-alternative) below instead — it only needs `rationguard check`, which those versions have.
+
 The subcommand reads the hook payload from stdin, records eligible sightings exactly like `rationguard check`, and applies the same guards `watch --rebuttal=send` applies before challenging a response — one challenge per response (`stop_hook_active`), the 0.7 confidence floor, and never forwarding project-local excuses (`./.rationguard/` belongs to the checkout, so a cloned repo must not get to put text in front of Claude). When there is something to challenge it writes the rebuttals to stderr and exits 2; otherwise it exits 0 and prints nothing.
 
 Test it by hand before registering:
@@ -303,7 +305,7 @@ echo '{"last_assistant_message":"This is too complex to fix right now"}' \
   | rationguard hook; echo "exit=$?"
 ```
 
-Expect the rebuttal on stderr and `exit=2`.
+Expect the rebuttal on stderr and `exit=2`. `✓ Clean` with `exit=0` here is the signature of a version without the `hook` subcommand (0.16.0 and earlier) — use the script version below.
 
 For example, a response ending "This is too complex to fix right now" matches `too complex to fix` at 100% confidence, so Claude receives that pattern's rebuttal and continues. Lower-confidence keyword matches pass through, and so do matches against project-local excuses (`source: "project"`): those still count as detections, but — exactly as in `watch --rebuttal=send` — their rebuttal text is never handed to the agent, because the working directory is untrusted. Each run records eligible sightings, just like running `rationguard check` by hand.
 
@@ -349,11 +351,11 @@ Codex and Gemini CLI have the same kind of post-response hook, so the same `"com
 
   Gemini CLI warns before running a project hook that is new or has changed.
 
-Both use the same guards as the Claude Code hook: one challenge per response (`stop_hook_active`), the 0.7 confidence floor, and no project-local rebuttals.
+Both need a rationguard newer than 0.16.0, like the Claude Code hook above (0.16.0 and earlier have no `hook` subcommand — use the script version below), and use the same guards: one challenge per response (`stop_hook_active`), the 0.7 confidence floor, and no project-local rebuttals.
 
 ##### Script version (auditable alternative)
 
-If you prefer a hook you can read and edit line by line, the bash script below does the same job through `rationguard check --json`. It needs `bash` and `jq`, and fixes to its guards never reach copies already pasted — prefer `rationguard hook` where possible:
+If you prefer a hook you can read and edit line by line, the bash script below does the same job through `rationguard check --json`. It needs `bash` and `jq`, works on the published 0.16.0 (which lacks the `hook` subcommand), and fixes to its guards never reach copies already pasted — prefer `rationguard hook` where possible:
 
 ```bash
 #!/usr/bin/env bash
