@@ -2537,9 +2537,15 @@ describe('attach (stubbed pluk toolchain)', () => {
   // unmonitored and --rebuttal=send delivery stopped, where pre-PR the failed
   // re-attach left the old watcher running. pgrep here reports a stale watcher
   // (4242): neither failure path may reach it.
-  it('does not reap the running watcher when --dir does not exist', () => {
+  // An empty --dir (an unset shell variable) is its own case: path.resolve('')
+  // is the cwd, so without the guard it would pass the directory check.
+  for (const [name, expected] of [
+    ['does not exist', /Error: --dir is not a directory: /],
+    ['is empty', /Error: --dir requires a non-empty path/],
+  ] as const) it(`does not reap the running watcher when --dir ${name}`, () => {
     const session = 'attach-reap-dir-typo';
-    const attachDir = path.join(sandbox, 'attach-reap-dir-typo-stubs');
+    const attachDir = path.join(sandbox, `attach-reap-dir-${name.replaceAll(' ', '-')}-stubs`);
+    const dir = name === 'is empty' ? '' : path.join(attachDir, 'no-such-dir');
     const binDir = path.join(attachDir, 'bin');
     const runDir = path.join(attachDir, 'run');
     fs.mkdirSync(binDir, { recursive: true });
@@ -2563,14 +2569,14 @@ describe('attach (stubbed pluk toolchain)', () => {
     }
 
     const res = run(
-      ['attach', session, '--no-open', '--cli=claude', `--dir=${path.join(attachDir, 'no-such-dir')}`, `--run-dir=${runDir}`],
+      ['attach', session, '--no-open', '--cli=claude', `--dir=${dir}`, `--run-dir=${runDir}`],
       undefined,
       { PATH: `${binDir}:${process.env['PATH'] ?? ''}`, STUB_LOG: stubLog, PLUK_RATIONGUARD_BIN: 'rationguard' },
     );
 
-    // The same error pluk's attach() would raise, just before the reap.
+    // Rejected just before the reap.
     assert.strictEqual(res.status, 1, `stderr: ${res.stderr}`);
-    assert.match(stripAnsi(res.stderr), /Error: --dir is not a directory: /);
+    assert.match(stripAnsi(res.stderr), expected);
     // The stale watcher survives: no pgrep pattern was built, nothing killed,
     // and pluk's setup (tmux) was never reached.
     const log = fs.readFileSync(stubLog, 'utf-8');
