@@ -41,9 +41,9 @@ Work down the list; the first failing step is the cause.
    (`npm install -g @hivecommons/rationguard`) or register it by absolute path
    in the hook settings.
 2. `rationguard --help` — the `hook` subcommand must be listed. A rationguard
-   older than the release that added it treats `rationguard hook` as plain
+   without it (0.16.0 and earlier) treats `rationguard hook` as plain
    `check` input ("hook" is a clean word), so the hook exits 0 forever without
-   an error. Upgrade.
+   an error. Upgrade, or use the script variant.
 3. Script variant only: `command -v jq` — the script needs `jq`. Without it
    every `jq` call fails, `message` stays empty and the script exits 0.
 4. `printf 'This is too complex to fix right now' | rationguard check --json`

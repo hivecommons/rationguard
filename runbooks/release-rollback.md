@@ -71,6 +71,14 @@ release as user-impacting, not just a packaging nit.
    `rationguard attach` or `rationguard watch` command again. Keep
    `--rebuttal=send` if you used it: the default is `log`, which sends
    nothing. Do the same after installing the fixed release.
+6. **Check `Stop` / `AfterAgent` hooks when the good version is 0.16.0 or
+   earlier.** Those versions have no `rationguard hook` subcommand: they check
+   the word `hook` as text, print `Clean` and exit 0, so a hook registered as
+   `rationguard hook` stops challenging without any error. Until a fixed
+   release is installed, switch those hook settings to the script in the
+   README ("Script version (auditable alternative)", needs `bash` and `jq`),
+   then confirm with the Detect command in `stop-hook-not-challenging.md`,
+   piping the payload to the script: expect `exit=2`.
 
 ## Fix forward
 
