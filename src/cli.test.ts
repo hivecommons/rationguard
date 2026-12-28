@@ -55,7 +55,20 @@ interface RunResult {
   pid: number;
 }
 
+// pluk's attach() polls for up to 3s for an open pane pipe and the watcher's
+// stats snapshot. Stubbed tools provide neither on their own, and the mutation
+// nightly pays that wait once per mutant. The tmux stubs report the pipe; this
+// publishes the snapshot, dated ahead so it is newer than any wiring time.
+function publishWatchSnapshot(args: string[]): void {
+  const runDir = args.find((a) => a.startsWith('--run-dir='))?.slice('--run-dir='.length);
+  if (args[0] !== 'attach' || !runDir) return;
+  const statsDir = path.join(runDir, 'stats');
+  fs.mkdirSync(statsDir, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(path.join(statsDir, `watch-${args[1]}.json`), '{"updated_at":"2100-01-01T00:00:00Z"}');
+}
+
 function run(args: string[], input?: string, envOverrides?: Record<string, string>): RunResult {
+  if (envOverrides?.['STUB_LOG']) publishWatchSnapshot(args);
   const res = spawnSync(process.execPath, [CLI, ...args], {
     input,
     cwd: projectDir,
@@ -2365,7 +2378,7 @@ describe('attach (stubbed pluk toolchain)', () => {
     // PATH so pipe-pane wiring is attempted; rationguard records its argv and
     // exits so the spawned watcher child terminates immediately.
     const stubs: Record<string, string> = {
-      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; list-panes) echo 1;; esac\nexit 0\n',
       pluk: '#!/bin/sh\nexit 0\n',
       pgrep: '#!/bin/sh\nexit 1\n',
       rationguard: '#!/bin/sh\necho "rationguard $*" >> "$STUB_LOG"\nexit 0\n',
@@ -2396,6 +2409,8 @@ describe('attach (stubbed pluk toolchain)', () => {
     assert.match(out, /Starting claude: 'claude' '--dangerously-skip-permissions'/);
     assert.match(out, /Attaching pluk pipe-pane: claude/);
     assert.match(out, /Starting rationguard watcher in this terminal/);
+    // A miss here means every stubbed attach is sitting out pluk's 3s wait again.
+    assert.doesNotMatch(out, /was not confirmed/);
 
     const log = fs.readFileSync(stubLog, 'utf-8');
     assert.match(log, new RegExp(`tmux new-session -d -s ${session} -c ${projectDir}`));
@@ -2415,7 +2430,7 @@ describe('attach (stubbed pluk toolchain)', () => {
     const stubLog = path.join(attachDir, 'stub.log');
 
     const stubs: Record<string, string> = {
-      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; list-panes) echo 1;; esac\nexit 0\n',
       pluk: '#!/bin/sh\nexit 0\n',
       pgrep: '#!/bin/sh\nexit 1\n',
       rationguard: '#!/bin/sh\necho "rationguard $*" >> "$STUB_LOG"\nexit 0\n',
@@ -2461,7 +2476,7 @@ describe('attach (stubbed pluk toolchain)', () => {
     const stubLog = path.join(attachDir, 'stub.log');
 
     const stubs: Record<string, string> = {
-      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; list-panes) echo 1;; esac\nexit 0\n',
       pluk: '#!/bin/sh\nexit 0\n',
       pgrep: '#!/bin/sh\nexit 1\n',
       rationguard: '#!/bin/sh\necho "rationguard $*" >> "$STUB_LOG"\nexit 0\n',
@@ -2505,7 +2520,7 @@ describe('attach (stubbed pluk toolchain)', () => {
     const stubLog = path.join(attachDir, 'stub.log');
 
     const stubs: Record<string, string> = {
-      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; list-panes) echo 1;; esac\nexit 0\n',
       pluk: '#!/bin/sh\nexit 0\n',
       pgrep: '#!/bin/sh\nexit 1\n',
       rationguard: '#!/bin/sh\necho "rationguard $*" >> "$STUB_LOG"\nexit 0\n',
@@ -2546,7 +2561,7 @@ describe('attach (stubbed pluk toolchain)', () => {
     const stubLog = path.join(attachDir, 'stub.log');
 
     const stubs: Record<string, string> = {
-      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; list-panes) echo 1;; esac\nexit 0\n',
       pluk: '#!/bin/sh\nexit 0\n',
       pgrep: '#!/bin/sh\nexit 1\n',
       rationguard: '#!/bin/sh\necho "rationguard $*" >> "$STUB_LOG"\nexit 0\n',
@@ -2594,7 +2609,7 @@ describe('attach (stubbed pluk toolchain)', () => {
     // and the reap's self-exclusion — correctly — refused to kill the
     // "stale watcher", so the `kill <stale>` assertion flaked.
     const stubs: Record<string, string> = {
-      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; list-panes) echo 1;; esac\nexit 0\n',
       pluk: '#!/bin/sh\nexit 0\n',
       pgrep: '#!/bin/sh\necho "pgrep $*" >> "$STUB_LOG"\necho $(($PPID + 1000))\necho $(($PPID + 2000))\necho "$PPID"\nexit 0\n',
       kill: '#!/bin/sh\necho "kill $*" >> "$STUB_LOG"\nif [ "$1" -eq "$(($PPID + 2000))" ]; then exit 1; fi\nexit 0\n',
@@ -2653,7 +2668,7 @@ describe('attach (stubbed pluk toolchain)', () => {
     const stubLog = path.join(attachDir, 'stub.log');
 
     const stubs: Record<string, string> = {
-      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; list-panes) echo 1;; esac\nexit 0\n',
       pluk: '#!/bin/sh\nexit 0\n',
       pgrep: '#!/bin/sh\necho "pgrep $*" >> "$STUB_LOG"\nexit 1\n',
       rationguard: '#!/bin/sh\necho "rationguard $*" >> "$STUB_LOG"\nexit 0\n',
@@ -2711,7 +2726,7 @@ describe('attach (stubbed pluk toolchain)', () => {
     const stubLog = path.join(attachDir, 'stub.log');
 
     const stubs: Record<string, string> = {
-      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; list-panes) echo 1;; esac\nexit 0\n',
       pluk: '#!/bin/sh\nexit 0\n',
       pgrep: '#!/bin/sh\necho "pgrep $*" >> "$STUB_LOG"\nexit 1\n',
       rationguard: '#!/bin/sh\necho "rationguard $*" >> "$STUB_LOG"\nexit 0\n',
@@ -2782,7 +2797,7 @@ describe('attach (stubbed pluk toolchain)', () => {
     fs.writeFileSync(stubLog, '');
 
     const stubs: Record<string, string> = {
-      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; list-panes) echo 1;; esac\nexit 0\n',
       pluk: '#!/bin/sh\nexit 0\n',
       pgrep: '#!/bin/sh\necho "pgrep $*" >> "$STUB_LOG"\necho 4242\nexit 0\n',
       kill: '#!/bin/sh\necho "kill $*" >> "$STUB_LOG"\nexit 0\n',
@@ -2824,7 +2839,7 @@ describe('attach (stubbed pluk toolchain)', () => {
     fs.writeFileSync(stubLog, '');
 
     const stubs: Record<string, string> = {
-      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+      tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; list-panes) echo 1;; esac\nexit 0\n',
       pluk: '#!/bin/sh\nexit 0\n',
       pgrep: '#!/bin/sh\necho "pgrep $*" >> "$STUB_LOG"\necho 4242\nexit 0\n',
       kill: '#!/bin/sh\necho "kill $*" >> "$STUB_LOG"\nexit 0\n',
@@ -2918,7 +2933,7 @@ describe('attach (stubbed pluk toolchain)', () => {
       const stubLog = path.join(dir, 'stub.log');
       // No rationguard on PATH: attach must not depend on a global install.
       const stubs: Record<string, string> = {
-        tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; esac\nexit 0\n',
+        tmux: '#!/bin/sh\necho "tmux $*" >> "$STUB_LOG"\ncase "$1" in has-session) exit 1;; list-panes) echo 1;; esac\nexit 0\n',
         pluk: '#!/bin/sh\nexit 0\n',
         pgrep: '#!/bin/sh\necho "pgrep $*" >> "$STUB_LOG"\nexit 1\n',
       };
@@ -2978,6 +2993,7 @@ describe('attach (stubbed pluk toolchain)', () => {
       const res = runSelf('rgbin-default', runDir, stubLog, env);
       assert.strictEqual(res.status, 0, `stderr: ${res.stderr}`);
       assert.doesNotMatch(res.stderr, /not found on PATH/);
+      assert.doesNotMatch(res.stderr, /was not confirmed/);
       assert.match(fs.readFileSync(stubLog, 'utf-8'), /self watch rgbin-default /);
     });
 
@@ -3015,8 +3031,10 @@ describe('attach (stubbed pluk toolchain)', () => {
       const fake = path.join(path.dirname(stubLog), 'fake cli.mjs');
       fs.writeFileSync(fake, `import fs from 'node:fs';\nfs.appendFileSync(process.env.STUB_LOG, 'self ' + process.argv.slice(2).join(' ') + '\\n');\n`);
       const cliUrl = new URL('./cli.js', import.meta.url).href;
+      const args = [...baseArgs(session, runDir), ...extraArgs];
+      publishWatchSnapshot(args);
       return runEval(`
-        process.argv = [process.argv[0], ${JSON.stringify(fake)}, ...${JSON.stringify([...baseArgs(session, runDir), ...extraArgs])}];
+        process.argv = [process.argv[0], ${JSON.stringify(fake)}, ...${JSON.stringify(args)}];
         await import(${JSON.stringify(cliUrl)});
       `, env);
     }
