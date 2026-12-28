@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Watcher, createWatcher, resolvePlukSendBin, emptyWatcherStats, classifyTmuxFailure, plukSendTimedOut, patternWarnReason, type WatcherDetection, type WatcherOptions } from './watcher.js';
+import { Watcher, createWatcher, resolvePlukSendBin, emptyWatcherStats, classifyTmuxFailure, plukSendTimedOut, patternWarnReason, watchFailureReason, type WatcherDetection, type WatcherOptions } from './watcher.js';
 import type { PlukEvent, Subscriber, WatchHandle as PlukWatchHandle, WatchStats as PlukWatchStats } from '@hivecommons/pluk';
 
 // The Watcher reads user excuses from $HOME/.rationguard and project excuses
@@ -1687,5 +1687,15 @@ describe('bounded stats (#diagnostics)', () => {
     const s = watcher.stats();
     assert.strictEqual(s.rebuttalSent, 0);
     assert.strictEqual(s.rebuttalFailed, 1);
+  });
+});
+
+describe('watchFailureReason', () => {
+  it('classifies fatal watcher errors into a closed set', () => {
+    assert.strictEqual(watchFailureReason(new Error('Timeout waiting for /run/pluk/logs/a.jsonl')), 'log_wait_timeout');
+    assert.strictEqual(watchFailureReason(Object.assign(new Error('denied'), { code: 'EACCES' })), 'io_error');
+    assert.strictEqual(watchFailureReason(Object.assign(new Error('no pluk'), { code: 'ERR_MODULE_NOT_FOUND' })), 'other');
+    assert.strictEqual(watchFailureReason(new Error('something new')), 'other');
+    assert.strictEqual(watchFailureReason(null), 'other');
   });
 });

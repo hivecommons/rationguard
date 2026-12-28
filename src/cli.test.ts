@@ -1622,6 +1622,23 @@ describe('watch (live subscribe)', () => {
     }
   }
 
+  it('logs a watch_failed event when the watcher cannot read the session log', async () => {
+    const session = 'watch-unreadable';
+    const { runDir, logFile } = makeRunDir('watch-unreadable-run-dir', session, []);
+    fs.rmSync(logFile);
+    fs.mkdirSync(logFile);
+    const h = spawnWatch([session, `--run-dir=${runDir}`, '--log-format=json']);
+
+    assert.strictEqual(await waitForExit(h.child), 1);
+    const line = h.stderr().split('\n').find(l => l.includes('"watch_failed"'));
+    assert.ok(line, `no watch_failed event in: ${h.stderr()}`);
+    const event = JSON.parse(line) as { level: string; session: string; reason: string };
+    assert.strictEqual(event.level, 'warn');
+    assert.strictEqual(event.session, session);
+    assert.strictEqual(event.reason, 'io_error');
+    assert.ok(!line.includes(runDir), 'the event must not carry paths');
+  });
+
   it('emits JSON detections and stops cleanly on SIGINT', async () => {
     const session = 'watch-json';
     const { runDir, logFile } = makeRunDir('watch-json-run-dir', session, []);
@@ -3125,6 +3142,35 @@ describe('watch runtime error forwarding', () => {
     assert.strictEqual(res.status, 1, `stdout: ${res.stdout} stderr: ${res.stderr}`);
     assert.ok(!stripAnsi(res.stderr).includes('\x1b[31m'));
     assert.ok(!res.stderr.includes('bad \x1b[31m'));
+  });
+
+  it('logs one watch_failed event when the watcher errors, under --log-format=json only', () => {
+    const cliUrl = new URL('./cli.js', import.meta.url).href;
+    const watcherUrl = new URL('./watcher.js', import.meta.url).href;
+    const runWatch = (...flags: string[]) => runEval(`
+      process.argv = [process.argv[0], 'cli.js', 'watch', 'err-sess', ...${JSON.stringify(flags)}];
+      const { Watcher } = await import(${JSON.stringify(watcherUrl)});
+      Watcher.prototype.start = async function () {
+        this.emit('error', new Error('Timeout waiting for /secret/run/logs/err-sess.jsonl'));
+      };
+      await import(${JSON.stringify(cliUrl)});
+    `);
+
+    const json = runWatch('--log-format=json');
+    assert.strictEqual(json.status, 1, `stdout: ${json.stdout} stderr: ${json.stderr}`);
+    const events = json.stderr.split('\n')
+      .filter(l => l.startsWith('{'))
+      .map(l => JSON.parse(l) as Record<string, unknown>);
+    assert.strictEqual(events.length, 1, `stderr: ${json.stderr}`);
+    const { timestamp, ...event } = events[0];
+    assert.strictEqual(typeof timestamp, 'string');
+    assert.deepStrictEqual(event, { rationguard_event: 1, event: 'watch_failed', level: 'warn', session: 'err-sess', reason: 'log_wait_timeout' });
+    assert.match(stripAnsi(json.stderr), /Error:.*Timeout waiting for/);
+
+    const text = runWatch();
+    assert.strictEqual(text.status, 1);
+    assert.doesNotMatch(text.stderr, /watch_failed/);
+    assert.match(stripAnsi(text.stderr), /Error:.*Timeout waiting for/);
   });
 
   it('runs the shutdown sequence (final diagnostics, footer) when the watcher errors', () => {

@@ -184,6 +184,8 @@ rebuttal and `warn` for a lost one, and a `failed` delivery also carries a
 tmux. This needs a version newer than 0.16.0: on 0.16.0 and earlier a tmux
 session of the same name can receive the rebuttal plus Enter, see
 [the watch runbook](runbooks/watch-session-degraded.md#0160-and-earlier).
+If the watcher itself dies, a `watch_failed` line at `level` `warn` carries the
+`session` and a `reason` (`log_wait_timeout`, `io_error` or `other`).
 
 `check --log-format=json` likewise writes one bounded JSON line per match to
 stderr (`rationguard_event`, `event`, `level` (`info`), `category`,
