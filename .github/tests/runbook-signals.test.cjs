@@ -90,3 +90,13 @@ test('the watch runbook gives a lost-rebuttal check that works on releases witho
   assert.match(skew, /0\.15\.0 and earlier/);
   assert.match(skew, /grep '"delivery":"failed"'/);
 });
+
+test('the watch runbook says releases up to 0.16.0 can type a rebuttal into the wrong tmux session', () => {
+  const text = read(WATCH_RUNBOOK);
+  const start = text.indexOf('### 0.16.0 and earlier');
+  assert.notEqual(start, -1, `${WATCH_RUNBOOK} must have a 0.16.0 and earlier section`);
+  const skew = text.slice(start, text.indexOf('### 0.15.0 and earlier'));
+  assert.match(skew, /no `control_socket` reason/);
+  assert.match(skew, /sessions\/<name>\.sock/);
+  assert.match(skew, /without `--rebuttal=send`/);
+});
