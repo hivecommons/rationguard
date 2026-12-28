@@ -110,7 +110,11 @@ table in `README.md` are checked against the `--cli` values in the help text
 and the flag mapping in the installed `@hivecommons/pluk`. Every `watch`
 diagnostics counter in `emptyWatcherStats()` and every `DeliveryFailureReason`
 must be named in `runbooks/watch-session-degraded.md`, and every event name
-passed to `logEvent()` must be named in some runbook. Run it whenever you touch anything under
+passed to `logEvent()` must be named in some runbook. While `CHANGELOG.md`
+carries entries under `## Unreleased`, the README's Install section must also
+name the `package.json` version, say `main` is ahead of it and link the
+changelog, so the docs cannot describe unreleased behaviour as published
+without telling the reader. Run it whenever you touch anything under
 `.github/`, the `files` field in `package.json`, the subcommands, flags or
 `--cli` values in `src/cli.ts`, `ExcuseCategory` in `src/types.ts`, a README
 heading, the `--dangerous` table or supported-CLI matrix, the `@hivecommons/pluk`
