@@ -34,12 +34,9 @@ rationguard catches these patterns and provides rebuttals — in real-time via [
 npm install -g @hivecommons/rationguard
 ```
 
-`npm install` gives you the published release, **0.16.0**. This README
-describes `main`, which is ahead of the published release: behaviour still
-under [Unreleased](CHANGELOG.md) in the changelog is not in 0.16.0 — the
-`hook` subcommand and the control-socket delivery guard both need a version
-newer than 0.16.0 — and the sections that describe them say which version
-they need.
+`npm install` gives you the published release, **0.17.0**. This README
+describes that release; see the [changelog](CHANGELOG.md) for what each
+version changed.
 
 ---
 
@@ -181,7 +178,7 @@ bounded JSON lines (`rationguard_event`, `event`, `level`, `session`,
 rebuttal and `warn` for a lost one, and a `failed` delivery also carries a
 `reason` (`tmux_not_found`, `session_not_found`, `tmux_error`, `timeout` or
 `control_socket`). A session with a pluk control socket never falls back to
-tmux. This needs a version newer than 0.16.0: on 0.16.0 and earlier a tmux
+tmux. This needs 0.17.0: on 0.16.0 and earlier a tmux
 session of the same name can receive the rebuttal plus Enter, see
 [the watch runbook](runbooks/watch-session-degraded.md#0160-and-earlier).
 If the watcher itself dies, a `watch_failed` line at `level` `warn` carries the
@@ -306,7 +303,7 @@ Claude Code runs [`Stop` hooks](https://code.claude.com/docs/en/hooks) each time
 }
 ```
 
-The `hook` subcommand is newer than the published releases: 0.16.0 and earlier do not have it — it sits under `## Unreleased` in [CHANGELOG.md](CHANGELOG.md) until the next version ships. On those versions `rationguard hook` does not error: the word `hook` is treated as text to check, the run prints `✓ Clean` and exits 0, so a hook registered this way is silently off. Check that `rationguard --help` lists `hook` before registering, or run the hand test below. On 0.16.0 and earlier, use the [script version](#script-version-auditable-alternative) below instead — it only needs `rationguard check`, which those versions have.
+The `hook` subcommand needs 0.17.0: 0.16.0 and earlier do not have it. On those versions `rationguard hook` does not error: the word `hook` is treated as text to check, the run prints `✓ Clean` and exits 0, so a hook registered this way is silently off. Check that `rationguard --help` lists `hook` before registering, or run the hand test below. On 0.16.0 and earlier, use the [script version](#script-version-auditable-alternative) below instead — it only needs `rationguard check`, which those versions have.
 
 The subcommand reads the hook payload from stdin, records eligible sightings exactly like `rationguard check`, and applies the same guards `watch --rebuttal=send` applies before challenging a response — one challenge per response (`stop_hook_active`), the 0.7 confidence floor, and never forwarding project-local excuses (`./.rationguard/` belongs to the checkout, so a cloned repo must not get to put text in front of Claude). When there is something to challenge it writes the rebuttals to stderr and exits 2; otherwise it exits 0 and prints nothing.
 
@@ -363,11 +360,11 @@ Codex and Gemini CLI have the same kind of post-response hook, so the same `"com
 
   Gemini CLI warns before running a project hook that is new or has changed.
 
-Both need a rationguard newer than 0.16.0, like the Claude Code hook above (0.16.0 and earlier have no `hook` subcommand — use the script version below), and use the same guards: one challenge per response (`stop_hook_active`), the 0.7 confidence floor, and no project-local rebuttals.
+Both need rationguard 0.17.0, like the Claude Code hook above (0.16.0 and earlier have no `hook` subcommand — use the script version below), and use the same guards: one challenge per response (`stop_hook_active`), the 0.7 confidence floor, and no project-local rebuttals.
 
 ##### Script version (auditable alternative)
 
-If you prefer a hook you can read and edit line by line, the bash script below does the same job through `rationguard check --json`. It needs `bash` and `jq`, works on the published 0.16.0 (which lacks the `hook` subcommand), and fixes to its guards never reach copies already pasted — prefer `rationguard hook` where possible:
+If you prefer a hook you can read and edit line by line, the bash script below does the same job through `rationguard check --json`. It needs `bash` and `jq`, works on any published version (0.16.0 and earlier lack the `hook` subcommand), and fixes to its guards never reach copies already pasted — prefer `rationguard hook` where possible:
 
 ```bash
 #!/usr/bin/env bash
