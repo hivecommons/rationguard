@@ -27,10 +27,16 @@ the watcher is healthy.
 - There is no control-socket guard and no `control_socket` reason: delivery is
   tmux only, even for a session that is not on tmux. With `--rebuttal=send`, a
   tmux session of the same name gets the rebuttal (plus Enter) and it is
-  reported as delivered (`"delivery":"pluk"`). With none, it is reported as
-  `failed`, normally with reason `session_not_found`. Look for
-  `<run-dir>/sessions/<name>.sock`. If it exists and the agent is not the tmux
-  session of that name, restart the watcher without `--rebuttal=send`.
+  reported as delivered (`"delivery":"pluk"`). With no such session, 0.13.0
+  and later report it as `failed`, normally with reason `session_not_found`.
+  Look for `<run-dir>/sessions/<name>.sock`. If it exists and the agent is not
+  the tmux session of that name, restart the watcher without `--rebuttal=send`.
+- 0.12.0 and earlier also match by prefix: with no tmux session named exactly
+  `<name>`, one whose name merely starts with it (`demo-2` for `demo`) can get
+  the rebuttal plus Enter and be counted as delivered, with or without a
+  control socket. Restart the watcher without `--rebuttal=send`, or upgrade to
+  0.13.0 or later, which fixes this prefix match but not the control-socket
+  case above.
 - The log reader has no `bytesBehindTail`, `unknownVersionLines`,
   `logRotations` or `rotationGaps` counter, and `--mode=watch` has no
   `outputErrors`. Their absence does not rule out lag or skipped lines.
@@ -38,7 +44,6 @@ the watcher is healthy.
 ### 0.15.0 and earlier
 
 Everything above applies, and also:
-
 
 - Delivery lines carry no `level`, `rationguard_event` or `reason`, so
   `grep '"level":"warn"'` finds nothing even when rebuttals are lost. Use

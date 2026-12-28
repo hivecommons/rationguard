@@ -99,4 +99,5 @@ test('the watch runbook says releases up to 0.16.0 can type a rebuttal into the 
   assert.match(skew, /no `control_socket` reason/);
   assert.match(skew, /sessions\/<name>\.sock/);
   assert.match(skew, /without `--rebuttal=send`/);
+  assert.match(skew, /0\.12\.0 and earlier also match by prefix/);
 });
