@@ -34,6 +34,13 @@ rationguard catches these patterns and provides rebuttals — in real-time via [
 npm install -g @hivecommons/rationguard
 ```
 
+`npm install` gives you the published release, **0.16.0**. This README
+describes `main`, which is ahead of the published release: behaviour still
+under [Unreleased](CHANGELOG.md) in the changelog is not in 0.16.0 — the
+`hook` subcommand and the control-socket delivery guard both need a version
+newer than 0.16.0 — and the sections that describe them say which version
+they need.
+
 ---
 
 ## Quick Start
@@ -173,7 +180,10 @@ bounded JSON lines (`rationguard_event`, `event`, `level`, `session`,
 `delivery`, `timestamp`) on stderr instead; `level` is `info` for a delivered
 rebuttal and `warn` for a lost one, and a `failed` delivery also carries a
 `reason` (`tmux_not_found`, `session_not_found`, `tmux_error`, `timeout` or
-`control_socket`). A session with a pluk control socket never falls back to tmux.
+`control_socket`). A session with a pluk control socket never falls back to
+tmux. This needs a version newer than 0.16.0: on 0.16.0 and earlier a tmux
+session of the same name can receive the rebuttal plus Enter, see
+[the watch runbook](runbooks/watch-session-degraded.md#0160-and-earlier).
 
 `check --log-format=json` likewise writes one bounded JSON line per match to
 stderr (`rationguard_event`, `event`, `level` (`info`), `category`,
