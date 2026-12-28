@@ -147,6 +147,15 @@ does not classify). Either of the first two means the classifier is running
 degraded and may miss states it normally detects; fix the pattern file or the
 `--patterns-dir` path and restart.
 
+A watcher that dies logs a `watch_failed` event under `--log-format=json`
+(`grep watch_failed`), after which the session is unmonitored and no rebuttals
+are sent. It carries `session` and a bounded `reason`: `log_wait_timeout` (no
+session log appeared within 60s; check that pluk is capturing and that
+`--run-dir`/`PLUK_RUN_DIR` points at its run directory), `io_error` (the log
+could not be read; check its type and permissions) or `other`. The plain error
+text on stderr carries the detail. Releases 0.16.0 and earlier do not emit this
+event, so there check that the watcher process is still running.
+
 ## Diagnose
 
 1. `rationguard sessions` — confirm the session is listed and its state and

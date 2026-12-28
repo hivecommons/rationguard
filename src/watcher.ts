@@ -297,6 +297,21 @@ export function patternWarnReason(msg: string): PatternWarnReason {
   return 'unrecognized';
 }
 
+/** Why `watch` died, as a closed set so the `watch_failed` event stays bounded. */
+export type WatchFailureReason = 'log_wait_timeout' | 'io_error' | 'other';
+
+/**
+ * Classify a fatal watcher error without copying any of its text, which names
+ * log paths. pluk's subscriber reports a log that never appeared as
+ * "Timeout waiting for <path>"; filesystem failures carry an errno code.
+ */
+export function watchFailureReason(err: unknown): WatchFailureReason {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  if (/^Timeout waiting for /.test(String(e?.message ?? ''))) return 'log_wait_timeout';
+  if (typeof e?.code === 'string') return 'io_error';
+  return 'other';
+}
+
 export class Watcher extends EventEmitter {
   private excuses: Excuse[];
   private opts: WatcherOptions;
