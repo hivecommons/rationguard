@@ -2993,6 +2993,7 @@ describe('attach (stubbed pluk toolchain)', () => {
       const res = runSelf('rgbin-default', runDir, stubLog, env);
       assert.strictEqual(res.status, 0, `stderr: ${res.stderr}`);
       assert.doesNotMatch(res.stderr, /not found on PATH/);
+      assert.doesNotMatch(res.stderr, /was not confirmed/);
       assert.match(fs.readFileSync(stubLog, 'utf-8'), /self watch rgbin-default /);
     });
 
@@ -3030,8 +3031,10 @@ describe('attach (stubbed pluk toolchain)', () => {
       const fake = path.join(path.dirname(stubLog), 'fake cli.mjs');
       fs.writeFileSync(fake, `import fs from 'node:fs';\nfs.appendFileSync(process.env.STUB_LOG, 'self ' + process.argv.slice(2).join(' ') + '\\n');\n`);
       const cliUrl = new URL('./cli.js', import.meta.url).href;
+      const args = [...baseArgs(session, runDir), ...extraArgs];
+      publishWatchSnapshot(args);
       return runEval(`
-        process.argv = [process.argv[0], ${JSON.stringify(fake)}, ...${JSON.stringify([...baseArgs(session, runDir), ...extraArgs])}];
+        process.argv = [process.argv[0], ${JSON.stringify(fake)}, ...${JSON.stringify(args)}];
         await import(${JSON.stringify(cliUrl)});
       `, env);
     }
