@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+## 0.17.0 - 2026-12-28
+
 ### Added
 
 - `watch --log-format=json` logs a `watch_failed` event (`session` and a bounded `reason`: `log_wait_timeout`, `io_error` or `other`) when the watcher dies, so log tooling can tell an unmonitored session from a quiet one (#610).
