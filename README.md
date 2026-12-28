@@ -174,6 +174,8 @@ bounded JSON lines (`rationguard_event`, `event`, `level`, `session`,
 rebuttal and `warn` for a lost one, and a `failed` delivery also carries a
 `reason` (`tmux_not_found`, `session_not_found`, `tmux_error`, `timeout` or
 `control_socket`). A session with a pluk control socket never falls back to tmux.
+If the watcher itself dies, a `watch_failed` line at `level` `warn` carries the
+`session` and a `reason` (`log_wait_timeout`, `io_error` or `other`).
 
 `check --log-format=json` likewise writes one bounded JSON line per match to
 stderr (`rationguard_event`, `event`, `level` (`info`), `category`,

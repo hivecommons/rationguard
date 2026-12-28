@@ -1694,6 +1694,7 @@ describe('watchFailureReason', () => {
   it('classifies fatal watcher errors into a closed set', () => {
     assert.strictEqual(watchFailureReason(new Error('Timeout waiting for /run/pluk/logs/a.jsonl')), 'log_wait_timeout');
     assert.strictEqual(watchFailureReason(Object.assign(new Error('denied'), { code: 'EACCES' })), 'io_error');
+    assert.strictEqual(watchFailureReason(Object.assign(new Error('no pluk'), { code: 'ERR_MODULE_NOT_FOUND' })), 'other');
     assert.strictEqual(watchFailureReason(new Error('something new')), 'other');
     assert.strictEqual(watchFailureReason(null), 'other');
   });

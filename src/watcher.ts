@@ -303,12 +303,13 @@ export type WatchFailureReason = 'log_wait_timeout' | 'io_error' | 'other';
 /**
  * Classify a fatal watcher error without copying any of its text, which names
  * log paths. pluk's subscriber reports a log that never appeared as
- * "Timeout waiting for <path>"; filesystem failures carry an errno code.
+ * "Timeout waiting for <path>"; filesystem failures carry an errno code
+ * (`EACCES`), unlike Node's own `ERR_*` codes (a pluk that fails to import).
  */
 export function watchFailureReason(err: unknown): WatchFailureReason {
   const e = err as { code?: unknown; message?: unknown } | null;
   if (/^Timeout waiting for /.test(String(e?.message ?? ''))) return 'log_wait_timeout';
-  if (typeof e?.code === 'string') return 'io_error';
+  if (/^E[A-Z0-9]+$/.test(String(e?.code ?? ''))) return 'io_error';
   return 'other';
 }
 
