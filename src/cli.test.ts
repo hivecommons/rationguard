@@ -1622,6 +1622,23 @@ describe('watch (live subscribe)', () => {
     }
   }
 
+  it('logs a watch_failed event when the watcher cannot read the session log', async () => {
+    const session = 'watch-unreadable';
+    const { runDir, logFile } = makeRunDir('watch-unreadable-run-dir', session, []);
+    fs.rmSync(logFile);
+    fs.mkdirSync(logFile);
+    const h = spawnWatch([session, `--run-dir=${runDir}`, '--log-format=json']);
+
+    assert.strictEqual(await waitForExit(h.child), 1);
+    const line = h.stderr().split('\n').find(l => l.includes('"watch_failed"'));
+    assert.ok(line, `no watch_failed event in: ${h.stderr()}`);
+    const event = JSON.parse(line) as { level: string; session: string; reason: string };
+    assert.strictEqual(event.level, 'warn');
+    assert.strictEqual(event.session, session);
+    assert.strictEqual(event.reason, 'io_error');
+    assert.ok(!line.includes(runDir), 'the event must not carry paths');
+  });
+
   it('emits JSON detections and stops cleanly on SIGINT', async () => {
     const session = 'watch-json';
     const { runDir, logFile } = makeRunDir('watch-json-run-dir', session, []);

@@ -5,7 +5,7 @@ import { recordSighting, recordSightingIfEligible, listSightings, AUTO_LEARN_CON
 import { getAllExcuses } from './excuses.js';
 import { CATEGORY_LABELS } from './types.js';
 import type { ExcuseCategory, Excuse, RationguardEvent, SightingRecordFailedEvent } from './types.js';
-import { Watcher, isValidSessionName } from './watcher.js';
+import { Watcher, isValidSessionName, watchFailureReason } from './watcher.js';
 import type { WatcherDetection } from './watcher.js';
 import { discoverSessions, attach, type SessionInfo } from '@hivecommons/pluk';
 // Deep import on purpose: the transitional spliced-flag reap below must split
@@ -752,8 +752,14 @@ async function cmdWatch(positional: string[], flags: Record<string, string>): Pr
     status(`\n${ANSI_DIM}Stopped watching.${ANSI_RESET}`);
     process.exit(process.exitCode ?? 0);
   };
+  // A dead watcher leaves the session unmonitored, so log consumers need an
+  // event for it, not only the free-text error.
+  const reportFailure = (err: unknown): void => {
+    if (logFormat === 'json') logEvent('watch_failed', 'warn', { session, reason: watchFailureReason(err) });
+  };
   watcher.on('error', (err: Error) => {
     process.exitCode = 1;
+    reportFailure(err);
     console.error(`${ANSI_RED}Error:${ANSI_RESET} ${sanitizeForTerminal(err.message)}`);
     shutdown();
   });
@@ -764,7 +770,12 @@ async function cmdWatch(positional: string[], flags: Record<string, string>): Pr
   // runs once the pending buffer flush is done, so the final counters are complete.
   process.once('beforeExit', stopDiagnostics);
 
-  await watcher.start();
+  try {
+    await watcher.start();
+  } catch (err) {
+    reportFailure(err);
+    throw err;
+  }
 }
 
 function cmdSightings(flags: Record<string, string>): void {

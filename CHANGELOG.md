@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Added
 
+- `watch --log-format=json` logs a `watch_failed` event (`session` and a bounded `reason`: `log_wait_timeout`, `io_error` or `other`) when the watcher dies, so log tooling can tell an unmonitored session from a quiet one (#610).
 - `rationguard hook`: the Claude Code `Stop`, Codex `Stop` and Gemini CLI `AfterAgent` post-response hook as a subcommand, replacing the README bash script recipe (which keeps working and stays documented as an auditable alternative). It reads the hook JSON from stdin — `last_assistant_message` (Claude Code, Codex) or `prompt_response` (Gemini CLI), no `--cli` flag needed — records eligible sightings exactly like `check`, and applies the same guards `watch --rebuttal=send` applies before challenging: one challenge per response (`stop_hook_active`), the 0.7 confidence floor, and no project-local rebuttals. Qualifying rebuttals go to stderr with exit code 2 (which every supported CLI reads as "keep the agent working with stderr as feedback"); anything unparsable, clean or below the guards exits 0, failing open like the script did. Needs only Node.js — no `bash`, no `jq` (#598).
 
 ### Changed
