@@ -134,6 +134,20 @@ describe('stripTerminalEscapes', () => {
     assert.strictEqual(stripTerminalEscapes('a\x01b'), 'a b');
     assert.strictEqual(stripTerminalEscapes('a\x01b', ''), 'ab');
   });
+
+  it('keeps the word gap a horizontal cursor move draws, even with no-trace replacement', () => {
+    // CUF (ESC[1C), HPR (ESC[2a), CHA (ESC[5G) and HPA (ESC[`) draw blank
+    // cells between words on screen. The matcher-input callers strip with
+    // '' so SGR codes cannot split phrases, but dropping the move joined
+    // `standing` and `by` into `standingby`, which matches nothing (#616).
+    assert.strictEqual(stripTerminalEscapes('standing\x1b[1Cby', ''), 'standing by');
+    assert.strictEqual(stripTerminalEscapes('standing\x1b[2aby', ''), 'standing by');
+    assert.strictEqual(stripTerminalEscapes('standing\x9b5Gby', ''), 'standing by');
+    assert.strictEqual(stripTerminalEscapes('standing\x1b[`by', ''), 'standing by');
+    // A leftward move (CUB) repositions over already-drawn text rather than
+    // drawing a gap, so it leaves no trace like every other CSI sequence.
+    assert.strictEqual(stripTerminalEscapes('standing\x1b[1Dby', ''), 'standingby');
+  });
 });
 
 describe('stringifyForTerminal', () => {
@@ -172,7 +186,7 @@ describe('ECMA-48 conformance corpus', () => {
     const transitions: Record<State, Array<[string, State]>> = {
       entry: [['\x1b[', 'csiParams'], ['\x9b', 'csiParams'], ['\x1b', 'escIntermediate'], ...['\x1b]', '\x1bP', '\x1b_', '\x1b^', '\x1bX', '\x9d', '\x90', '\x9f', '\x9e', '\x98'].map(intro => [intro, 'string'] as [string, State])],
       csiParams: [['', 'csiIntermediate'], ['1;23', 'csiIntermediate'], ['?25', 'csiIntermediate']],
-      csiIntermediate: ['', ' ', ' !'].flatMap(bytes => ['@', 'm', '~'].map(final => [bytes + final, 'done'] as [string, State])),
+      csiIntermediate: ['', ' ', ' !'].flatMap(bytes => ['@', 'm', '~', 'C', 'a', 'G', '`'].map(final => [bytes + final, 'done'] as [string, State])),
       escIntermediate: [' ', '#', ' /'].flatMap(bytes => ['0', '8', 'G', '~'].map(final => [bytes + final, 'done'] as [string, State])),
       string: ['\x07', '\x1b\\', '\x9c'].map(end => ['0;payload' + end, 'done']),
       done: [],
@@ -183,8 +197,16 @@ describe('ECMA-48 conformance corpus', () => {
       for (const [bytes, next] of transitions[state]) generate(next, prefix + bytes);
     }
     generate('entry', '');
+    // Horizontal cursor moves (CSI finals C/a/G/`) draw a word gap on screen,
+    // so they keep a single space even under the no-trace '' replacement the
+    // matcher-input path uses (#616); every other sequence vanishes. The
+    // introducer prefix separates them from the ESC-intermediate paths, whose
+    // finals ('G', '~') overlap but are not cursor moves.
+    const csiIntroducer = /^(?:\x1b\[|\x9b)/;
+    const horizontalMove = (sequence: string) => csiIntroducer.test(sequence) && /[CaG`]$/.test(sequence);
     for (const sequence of sequences) {
-      assert.strictEqual(stripTerminalEscapes(`before${sequence}after`, ''), 'beforeafter', JSON.stringify(sequence));
+      const gap = horizontalMove(sequence) ? ' ' : '';
+      assert.strictEqual(stripTerminalEscapes(`before${sequence}after`, ''), `before${gap}after`, JSON.stringify(sequence));
       assert.strictEqual(stripTerminalEscapes(`before${sequence}after`), 'before after', JSON.stringify(sequence));
     }
   });

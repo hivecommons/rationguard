@@ -35,8 +35,8 @@ npm install -g @hivecommons/rationguard
 ```
 
 `npm install` gives you the published release, **0.17.0**. This README
-describes that release; see the [changelog](CHANGELOG.md) for what each
-version changed.
+describes `main`, which is ahead of the published release: behaviour still
+under [Unreleased](CHANGELOG.md) in the changelog is not in 0.17.0.
 
 ---
 

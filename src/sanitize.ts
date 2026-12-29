@@ -44,12 +44,25 @@ function replaceControlStrings(text: string, intro: RegExp, replacement: string)
  *
  * `replacement` defaults to a single space so multi-escape payloads can't be
  * reassembled by later whitespace collapsing; pass `''` if the caller wants
- * sequences removed with no trace.
+ * sequences removed with no trace. Horizontal cursor moves are the one
+ * exception: they always leave a single space, because the blank cells they
+ * draw between words are visible output, not junk — dropping them would join
+ * the words on either side for the matcher-input callers that strip with `''`.
  */
 export function stripTerminalEscapes(text: string, replacement = ' '): string {
   // Consume all control strings together so their terminators retain input order.
   const withoutStrings = replaceControlStrings(text, /\x1b[\]P_^X]|[\x90\x98\x9d\x9e\x9f]/, replacement);
   return withoutStrings
+    // Horizontal cursor moves — CUF/HPR (CSI Ps C / CSI Ps a, forward) and
+    // CHA/HPA (CSI Ps G / CSI Ps `, absolute column) — draw blank cells on
+    // screen: the gap between two words. They always leave one space behind,
+    // whatever `replacement` says, because the matcher-input callers strip
+    // with `''` and would otherwise join `standing` + `ESC[1C` + `by` into
+    // `standingby` (#616). A leftward move (CUB, CSI Ps D) repositions over
+    // already-drawn text instead of drawing a gap, so it stays fully
+    // stripped. Runs before the general CSI rule so these finals never
+    // reach it.
+    .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[CaG`]/g, ' ')
     // CSI accepts both the ESC [ and C1 forms.
     .replace(/(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]/g, replacement)
     // Charset designation, e.g. ESC ( B.

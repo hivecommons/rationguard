@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- Horizontal cursor moves in watched pane output — cursor forward (`ESC[nC`/`ESC[na`) and absolute-column moves (`ESC[nG`/`` ESC[n` ``), plus their C1 forms — are no longer dropped with the rest of the terminal escape junk before pattern matching. They draw the blank cells between words on screen, so `watch`, `check` and `hook` now keep that gap as a single space: `standing` + `ESC[1C` + `by` previously reached the matcher as `standingby`, and neither the pattern nor its keywords matched, letting `check --fail-on-match` exit 0 on excuse text drawn that way (#616).
+
 ## 0.17.0 - 2026-12-28
 
 ### Added
