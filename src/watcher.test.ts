@@ -234,6 +234,22 @@ describe('event buffering and flushing', () => {
     watcher.stop();
   });
 
+  it('detects phrases whose word gap is drawn by a horizontal cursor move', () => {
+    // ESC[1C (cursor forward) and ESC[10G (absolute column) render as the
+    // space between words on screen; dropping them with the rest of the CSI
+    // junk joined `standing` and `by` into `standingby`, which matches
+    // nothing (#616).
+    const { watcher, detections } = makeWatcher();
+    const w = internals(watcher);
+    w.handleEvent(rawOutput('test-session', 'standing\x1b[1Cby'));
+    w.handleEvent(stateChange('test-session', 'working', 'idle'));
+    assert.strictEqual(detections.length, 1);
+    w.handleEvent(rawOutput('test-session', 'standing\x1b[10Gby'));
+    w.handleEvent(stateChange('test-session', 'working', 'idle'));
+    assert.strictEqual(detections.length, 2);
+    watcher.stop();
+  });
+
   it('flushBuffer is a no-op when the buffer is empty', () => {
     const { watcher, detections } = makeWatcher();
     internals(watcher).flushBuffer();
