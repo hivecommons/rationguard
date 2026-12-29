@@ -31,6 +31,12 @@ const ALLOWLIST = {
   'auto-release.yml': {
     workflow: { actions: 'write', contents: 'write' },
   },
+  'ci-rerun-request.yml': {
+    workflow: {},
+    jobs: {
+      rerun: { actions: 'write', 'pull-requests': 'read' },
+    },
+  },
   'ci.yml': {
     workflow: { contents: 'read', packages: 'read' },
   },
