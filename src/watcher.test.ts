@@ -1191,6 +1191,41 @@ describe('rebuttal delivery logging without --verbose', () => {
     assert.ok(!fs.existsSync(tmuxArgsFile), 'no tmux retry after pluk-send inner tmux timeout');
   });
 
+  it('reports a pluk-send inner tmux timeout exit code as a failed delivery with reason=timeout', () => {
+    // A pluk that reports its inner tmux limit as a distinct exit code
+    // (75, EX_TEMPFAIL) rather than a stderr line must suppress the tmux
+    // fallback the same way: the exit code, not the wording, carries the
+    // signal (#674). The stderr text here is deliberately unlike any shape
+    // the fallback matches, so only the exit code can drive the guard.
+    const exitCodeDir = fs.mkdtempSync(path.join(sandbox, 'pluk-exit-code-'));
+    const exitCodePluk = path.join(exitCodeDir, 'pluk-send');
+    fs.writeFileSync(exitCodePluk, `#!/bin/sh\nprintf '%s\\n' 'Error: send did not complete' >&2\nexit 75\n`);
+    fs.chmodSync(exitCodePluk, 0o755);
+    // tmuxBinDir's fake records any call, so a stray tmux retry is caught.
+    process.env['PATH'] = tmuxBinDir;
+    process.env['RATIONGUARD_PLUK_SEND_BIN'] = exitCodePluk;
+    fs.rmSync(tmuxArgsFile, { force: true });
+    const logs: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => { logs.push(args.join(' ')); };
+    try {
+      const { watcher, detections } = makeWatcher({ rebuttal: 'send', logFormat: 'json' });
+      const w = internals(watcher);
+      w.handleEvent(rawOutput('test-session', 'no work found'));
+      w.handleEvent(stateChange('test-session', 'working', 'idle'));
+      watcher.stop();
+      assert.deepStrictEqual(detections[0].failedRebuttals, ['no work found']);
+      assert.strictEqual(watcher.stats().rebuttalFailed, 1);
+    } finally {
+      console.error = originalError;
+    }
+    assert.strictEqual(logs.length, 1);
+    const line = JSON.parse(logs[0]) as Record<string, unknown>;
+    assert.strictEqual(line['delivery'], 'failed');
+    assert.strictEqual(line['reason'], 'timeout');
+    assert.ok(!fs.existsSync(tmuxArgsFile), 'no tmux retry after pluk-send inner tmux timeout exit code');
+  });
+
   it('falls back to tmux when pluk-send exits 1 without a timeout on stderr', () => {
     const ordinaryFailDir = fs.mkdtempSync(path.join(sandbox, 'pluk-ordinary-fail-'));
     const ordinaryFailPluk = path.join(ordinaryFailDir, 'pluk-send');
@@ -1267,6 +1302,17 @@ describe('plukSendTimedOut', () => {
   });
   it('reads pluk-send inner tmux timeouts from a string stderr', () => {
     assert.strictEqual(plukSendTimedOut({ stderr: 'Error: failed to send to session "test-session": spawnSync tmux ETIMEDOUT' }), true);
+  });
+  it('reads pluk-send inner tmux timeouts from the exit code, with no timeout wording on stderr', () => {
+    // The exit code is the machine-readable signal a pluk that reports its
+    // inner tmux limit as a distinct exit status uses, so a reworded stderr
+    // line cannot re-enable the tmux fallback (#674). execFileSync reports
+    // the child's exit code as err.status.
+    assert.strictEqual(plukSendTimedOut(Object.assign(new Error('Command failed: pluk-send --session=test-session --text=rebuttal --enter'), { status: 75 })), true);
+  });
+  it('does not treat another non-zero exit status as a timeout', () => {
+    assert.strictEqual(plukSendTimedOut({ status: 1, stderr: 'Error: failed to send to session "test-session": no server running' }), false);
+    assert.strictEqual(plukSendTimedOut({ status: 76 }), false);
   });
   it('does not match the word in err.message, which embeds the rebuttal text', () => {
     // execFileSync puts the failed argv (including --text=<rebuttal>) in
@@ -1697,6 +1743,31 @@ describe('live watch mode (stdin classification)', () => {
       { event: 'pattern_warn', level: 'warn', cli: 'claude', reason: 'patterns_fallback' },
     );
   });
+
+  it('classifies an onWarn reason token through to the pattern_warn event', () => {
+    // The onWarn wiring passes pluk's machine-readable reason token (its
+    // second argument) into the classifier, so a token-carrying pluk is
+    // classified by the token even when its message text matches nothing
+    // (#674). The private handler is driven directly because the bundled
+    // pluk does not pass the token yet; the wiring is the line under test.
+    const lines: string[] = [];
+    const realError = console.error;
+    console.error = (line: string) => { lines.push(line); };
+    try {
+      const { watcher } = makeWatcher({ mode: 'watch', cli: 'claude' });
+      (watcher as unknown as { handlePatternWarn(msg: string, reason?: string): void })
+        .handlePatternWarn('entirely reworded warning', 'patterns_fallback');
+      watcher.stop();
+    } finally {
+      console.error = realError;
+    }
+
+    const warns = lines
+      .map(l => { try { return JSON.parse(l); } catch { return null; } })
+      .filter(e => e?.event === 'pattern_warn');
+    assert.strictEqual(warns.length, 1, `expected one pattern_warn event, got: ${lines.join(' | ')}`);
+    assert.strictEqual(warns[0].reason, 'patterns_fallback');
+  });
 });
 
 describe('patternWarnReason', () => {
@@ -1712,6 +1783,17 @@ describe('patternWarnReason', () => {
     // A future pluk message shape must map to a slug, never pass through.
     assert.strictEqual(patternWarnReason('something entirely new'), 'unrecognized');
     assert.strictEqual(patternWarnReason(''), 'unrecognized');
+  });
+  it('classifies by the machine-readable reason token before the message text', () => {
+    // A pluk that passes the reason slug as a second onWarn argument is
+    // classified by the token, so a reworded message cannot degrade the
+    // classification (#674); an unknown token falls through to the text
+    // fallback rather than being passed through.
+    assert.strictEqual(patternWarnReason('any reworded message', 'invalid_pattern'), 'invalid_pattern');
+    assert.strictEqual(patternWarnReason('any reworded message', 'patterns_fallback'), 'patterns_fallback');
+    assert.strictEqual(patternWarnReason('IDLE_PATTERN in claude.patterns is not a valid regular expression; detector disabled', 'patterns_fallback'), 'patterns_fallback');
+    assert.strictEqual(patternWarnReason('something entirely new', 'a-new-pluk-reason'), 'unrecognized');
+    assert.strictEqual(patternWarnReason('something entirely new', undefined), 'unrecognized');
   });
 });
 
@@ -1868,5 +1950,12 @@ describe('watchFailureReason', () => {
     assert.strictEqual(watchFailureReason(Object.assign(new Error('no pluk'), { code: 'ERR_MODULE_NOT_FOUND' })), 'other');
     assert.strictEqual(watchFailureReason(new Error('something new')), 'other');
     assert.strictEqual(watchFailureReason(null), 'other');
+  });
+  it('classifies a log-wait timeout by its stable error code before the message text', () => {
+    // A pluk that tags its log-wait-timeout error with a stable code is
+    // classified by the code, so a reworded message cannot hide the cause
+    // (#674). The code must not collide with the errno-shaped io_error set.
+    assert.strictEqual(watchFailureReason(Object.assign(new Error('gave up on the log'), { code: 'PLUK_LOG_WAIT_TIMEOUT' })), 'log_wait_timeout');
+    assert.strictEqual(watchFailureReason(Object.assign(new Error('denied'), { code: 'PLUK_LOG_WAIT_TIMEOUT' })), 'log_wait_timeout');
   });
 });
