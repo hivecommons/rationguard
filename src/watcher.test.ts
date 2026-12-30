@@ -1484,6 +1484,24 @@ describe('timed flush', () => {
     assert.strictEqual(detections.length, 1);
     watcher.stop();
   });
+
+  // setTimeout runs a delay above 2^31-1 ms after 1 ms, so a huge value must
+  // not reach it. A value that is no usable interval keeps the 2s default.
+  for (const [value, interval] of [['1e12', 60_000], ['60001', 60_000], ['60000', 60_000], ['-5', FLUSH_MS], ['Infinity', FLUSH_MS], ['abc', FLUSH_MS]] as const) {
+    it(`flushes after ${interval} ms when RATIONGUARD_RAW_OUTPUT_FLUSH_MS is ${value}`, async () => {
+      process.env['RATIONGUARD_RAW_OUTPUT_FLUSH_MS'] = value;
+      mock.timers.enable({ apis: ['setTimeout'] });
+      const { watcher, detections } = makeWatcher();
+      internals(watcher).handleEvent(rawOutput('test-session', 'no work found'));
+      const detected = once(watcher, 'detection');
+      mock.timers.tick(interval - 1);
+      assert.strictEqual(detections.length, 0, 'must not flush before the interval elapses');
+      mock.timers.tick(1);
+      await detected;
+      assert.strictEqual(detections.length, 1);
+      watcher.stop();
+    });
+  }
 });
 
 describe('flush gating and rebuttal timing boundaries', () => {
