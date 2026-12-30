@@ -26,10 +26,14 @@
 //   8. A non-pull-request run fails when any shard job produced no report
 //      (hivecommons/pluk#752).
 //   9. Every shard, sized at the measured nightly rate of ~0.33 minutes per
-//      non-test src line, fits the nightly step budget: the three-shard split
-//      of #401 silently outgrew its budget once #595/#599/#604 landed and two
-//      shards were killed mid-run two nights in a row (#620), so shard sizing
-//      is checked in PR CI instead of only in the Actions tab.
+//      non-test src line, fits the nightly step budget with at least 15
+//      percent of it in reserve: the three-shard split of #401 silently
+//      outgrew its budget once #595/#599/#604 landed and two shards were
+//      killed mid-run two nights in a row (#620), and the four-shard split
+//      that followed left no reserve — the watch shard sat one minute under
+//      budget on main, so the first watcher PR after the guard landed (#684)
+//      failed it without doing anything wrong (#687). Shard sizing is checked
+//      in PR CI instead of only in the Actions tab.
 //  10. A complete nightly records one whole-tree score (#625): the `score`
 //      job runs only after `unmeasured` succeeded, downloads the reports the
 //      shard jobs uploaded and runs the npm script that combines them, so the
@@ -204,20 +208,30 @@ test('shard matrix mutates every non-test src/*.ts file exactly once', () => {
 // `unmeasured` job reports.
 const NIGHTLY_RATE_MIN_PER_LINE = 0.33;
 
-test('every shard fits the nightly step budget at the measured nightly rate', () => {
+// #687: fitting the budget is not enough. The watch shard sat at 999 lines
+// (≈ 330 estimated minutes — one minute under the step budget) while main was
+// green, so the first pull request that added lines to the watcher (#684)
+// failed this guard without doing anything wrong: a shard with no reserve
+// turns ordinary growth into a CI failure. Every shard must keep at least 15
+// percent of the nightly step budget in reserve; a shard that outgrows that
+// is split or rebalanced, not nudged back under the budget.
+const NIGHTLY_HEADROOM_FRACTION = 0.15;
+
+test('every shard fits the nightly step budget with 15 percent headroom at the measured nightly rate', () => {
   const isNightly = s => /github\.event_name\s*!=\s*'pull_request\b/.test(scalar(s, 'if') ?? '');
   const nightly = strykerSteps.find(isNightly);
   assert.ok(nightly, 'mutation job must have a nightly Stryker step');
   const budget = Number(scalar(nightly, 'timeout-minutes'));
   assert.ok(Number.isInteger(budget) && budget > 0, 'nightly Stryker step must declare timeout-minutes');
+  const ceiling = budget * (1 - NIGHTLY_HEADROOM_FRACTION);
   for (const { shard, files } of shards(HEAD)) {
     const lines = files.reduce((n, f) => n + readFileSync(join(ROOT, f), 'utf8').split('\n').length, 0);
     const estimate = lines * NIGHTLY_RATE_MIN_PER_LINE;
-    assert.ok(estimate <= budget,
+    assert.ok(estimate <= ceiling,
       `shard ${shard} is ${lines} non-test src lines (${files.join(',')}), ` +
       `≈ ${Math.round(estimate)} min at the measured ${NIGHTLY_RATE_MIN_PER_LINE} min/line nightly rate, ` +
-      `over the ${budget}-minute step budget: move files to another shard or split one ` +
-      `(the src/cli.ts, cli_records.ts and cli_session.ts files need a shard of their own, #620)`);
+      `over the ${Math.round(ceiling)}-minute ceiling (${budget}-minute step budget less 15 percent headroom): ` +
+      `move files to another shard or split one along an existing seam, as #671 did for src/cli.ts (#620, #687)`);
   }
 });
 

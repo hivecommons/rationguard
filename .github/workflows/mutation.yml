@@ -17,12 +17,19 @@
 # ~417 / 1271), so a shard only fits the 330-minute step budget while it stays
 # under ~1000 lines. The three-shard split of #401 crossed that line once
 # #595/#599/#604 landed: cli finished one minute under budget on 12-29 and
-# rest was killed at 79%. cli.ts alone is ~888 lines (~265 measured minutes)
-# and cannot be split across shards, so it gets a shard of its own and the
-# other three are kept under ~850 lines each. This is enforced at PR time:
+# rest was killed at 79%. Fitting the budget turned out not to be enough
+# either (#687): the watch shard (watcher, sanitize, diagnostics) sat at 999
+# lines — one minute under the budget on main — so the first watcher PR after
+# the guard landed (#684) failed it without doing anything wrong, and the cli
+# shard had grown to 905 lines with under 10 percent in reserve once #671
+# split cli.ts into three files. watch is now watcher.ts alone with the
+# sanitize/diagnostics helpers in a `signal` shard and the session commands
+# in a shard of their own, and every shard keeps at least 15 percent of the
+# step budget in reserve. This is enforced at PR time:
 # .github/tests/mutation-workflow.test.cjs fails when a shard's line count at
-# the measured rate exceeds the nightly step budget, so src growth re-trips
-# the guard in CI instead of silently killing the nightly run.
+# the measured rate exceeds the nightly step budget less its 15 percent
+# headroom, so src growth re-trips the guard in CI instead of silently
+# killing the nightly run.
 name: Mutation (advisory)
 
 on:
@@ -49,20 +56,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Four shards sized by the measured minutes above, not by file count
-        # (#620): cli.ts is a shard of its own because it alone runs ~265
-        # measured minutes; learner keeps the store/excuse domain; the old
-        # 9-file `rest` shard is split into watch and check so neither
-        # approaches the 330-minute budget. The `unmeasured` job reads the
-        # expected shard count from this run's own jobs, so it follows the
-        # matrix unchanged.
+        # Six shards sized by the measured minutes above, not by file count
+        # (#620, #687): cli keeps the entry point and the record commands
+        # while the session commands (attach/sessions/watch) have a shard of
+        # their own; learner keeps the store/excuse domain; watcher.ts is the
+        # largest file and has the watch shard to itself; the watcher's
+        # sanitize/diagnostics helpers are the signal shard; and check keeps
+        # the matcher/config surface. Every shard stays at least 15 percent
+        # under the 330-minute step budget (enforced by
+        # .github/tests/mutation-workflow.test.cjs), so the next change to a
+        # shard's files does not trip the guard the way the first watcher PR
+        # after #620 did (#687). The `unmeasured` job reads the expected
+        # shard count from this run's own jobs, so it follows the matrix
+        # unchanged.
         include:
           - shard: cli
-            files: src/cli.ts,src/cli_records.ts,src/cli_session.ts
+            files: src/cli.ts,src/cli_records.ts
+          - shard: session
+            files: src/cli_session.ts
           - shard: learner
             files: src/learner.ts,src/storelock.ts,src/excuses.ts
           - shard: watch
-            files: src/watcher.ts,src/sanitize.ts,src/diagnostics.ts
+            files: src/watcher.ts
+          - shard: signal
+            files: src/sanitize.ts,src/diagnostics.ts
           - shard: check
             files: src/checker.ts,src/defaults.ts,src/flags.ts,src/stopwords.ts,src/types.ts,src/index.ts
     env:
@@ -143,7 +160,7 @@ jobs:
           path: reports/mutation
           if-no-files-found: ignore
 
-  # One sticky comment for all shards: three matrix jobs each calling
+  # One sticky comment for all shards: several matrix jobs each calling
   # `gh pr comment --edit-last` would overwrite one another.
   comment:
     needs: mutation
