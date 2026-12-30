@@ -87,9 +87,13 @@ tmux server (its socket lives in an isolated `TMUX_TMPDIR`, so an ambient
 server is never touched). The script checks that watch detects a phrase
 streamed by a real pane through the pinned pluk pipe-pane wiring and delivers
 the rebuttal via pluk-send, that the tmux send-keys fallback lands the
-rebuttal in the real pane when pluk-send fails, and that attach creates the
+rebuttal in the real pane when pluk-send fails, that attach creates the
 session, wires the pipe-pane, spawns the watcher and shuts down cleanly on
-SIGINT. It is the job's script rather than part of `npm test`, which stays
+SIGINT, and that `attach --cli=codex --dangerous` starts the agent with
+codex's `--full-auto` while its watcher still detects the phrase (the codex
+first-class row of the
+[supported-CLI matrix](ROADMAP.md#supported-cli-matrix)). It is the job's
+script rather than part of `npm test`, which stays
 stub-based and tmux-free; to run it locally you need tmux and a build first:
 
 ```bash

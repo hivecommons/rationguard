@@ -26,7 +26,7 @@ The eight values accepted by `--cli` are `claude`, `copilot`, `gemini`, `goose`,
 | CLI | Level | Evidence |
 |-----|-------|----------|
 | `claude` | First-class | Default for `--cli`; `--dangerous` maps to `--dangerously-skip-permissions`; the README documents a Claude Code `Stop` hook for post-response detection |
-| `codex` | Best-effort | `--dangerous` maps to `--full-auto`; the README documents a Codex `Stop` hook for post-response detection; no CLI-specific test or fixture |
+| `codex` | First-class | `--dangerous` maps to `--full-auto`, verified end to end by the codex phase of the real-tmux e2e job (`attach --cli=codex --dangerous` must start the agent with `--full-auto` and its watcher must detect a phrase through the codex-wired pipe-pane); the README documents a Codex `Stop` hook for post-response detection, and the `hook` subcommand is tested in CI against a recorded Codex `Stop` payload fixture (`src/fixtures/codex-stop.json`) |
 | `goose` | Best-effort | `--dangerous` sets `GOOSE_MODE=auto` in the session environment; one `src/cli.test.ts` case uses `goose` only as a label in a pluk event fixture |
 | `copilot` | Best-effort | `--dangerous` maps to `--allow-all-tools`; only test asserts `--cli=copilot` is accepted without an "--cli is ignored" warning in the default subscribe mode |
 | `gemini` | Best-effort | `--dangerous` maps to `--yolo`; the README documents a Gemini CLI `AfterAgent` hook for post-response detection; no CLI-specific test or fixture |

@@ -4,8 +4,13 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- `codex` is promoted from Best-effort to First-class in the ROADMAP's supported-CLI matrix, so the 1.0 CLI-coverage criterion now covers a second CLI: the real-tmux e2e job gained a codex phase asserting `attach --cli=codex --dangerous` starts the agent with codex's `--full-auto` (pluk's mapping, checked as the argv the real pane runs) and that the codex-wired watcher still detects a phrase, and the `hook` subcommand is tested against a recorded Codex `Stop` payload fixture (`src/fixtures/codex-stop.json`) whose Codex-specific fields (`model`, `permission_mode`, `turn_id`, …) are proven not to break the challenge (#626).
+
 ### Fixed
 
+- `watch --rebuttal=send` no longer counts an excuse whose `rebuttal` sanitizes to nothing as a failed delivery: nothing is ever attempted, yet `rebuttalFailed` grew, the JSON detection output labelled the match `"delivery":"failed"`, and no `rebuttal_delivery` event existed to explain it, so counter-based and event-based dashboards disagreed while the watch runbook's "Delivery failing" triage walked healthy infrastructure. An empty rebuttal is now a bounded skip counted in the new `rebuttalSuppressedEmptyRebuttal` breakdown counter (never in `rebuttalFailed`/`failedRebuttals`, no delivery event, and the per-pattern cooldown is not consumed), and `isValidExcuse` rejects whitespace-only rebuttals at load so a hand-edited `custom-excuses.json` entry is surfaced as a `store_entries_dropped` warning instead of phantom-failing per flush (#622).
 - Horizontal cursor moves in watched pane output — cursor forward (`ESC[nC`/`ESC[na`) and absolute-column moves (`ESC[nG`/`` ESC[n` ``), plus their C1 forms — are no longer dropped with the rest of the terminal escape junk before pattern matching. They draw the blank cells between words on screen, so `watch`, `check` and `hook` now keep that gap as a single space: `standing` + `ESC[1C` + `by` previously reached the matcher as `standingby`, and neither the pattern nor its keywords matched, letting `check --fail-on-match` exit 0 on excuse text drawn that way (#616).
 
 ## 0.17.0 - 2026-12-28

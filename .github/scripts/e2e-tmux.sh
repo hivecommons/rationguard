@@ -220,4 +220,50 @@ if ! wait "$attach_pid"; then
 fi
 attach_pid=
 
+# --- phase 4: codex attach maps --dangerous to --full-auto -------------------
+
+# The codex promotion (#626): the same attach path as phase 3, but with
+# --cli=codex --dangerous, so pluk's per-CLI auto-approve mapping is checked
+# against a real tmux pane rather than a stub log. The fake agent records its
+# own argv — the mapping is only proven if the command tmux actually runs
+# carries codex's --full-auto — and the watcher must still detect the phrase
+# through the codex-wired pipe-pane.
+echo 'e2e: phase 4 — attach --cli=codex --dangerous starts the agent with --full-auto'
+phase4="$work_root/phase4"
+run_dir="$phase4/run"
+attach_out="$phase4/attach.out"
+agent_argv="$phase4/agent-argv.txt"
+agent="$phase4/fake-codex.sh"
+mkdir -p "$run_dir"
+
+# The "AI CLI": records its argv, waits for the watcher to subscribe, prints
+# the phrase, then idles — the same shape as phase 3's agent.
+cat >"$agent" <<EOF
+#!/bin/sh
+printf '%s\\n' "\$*" >'$agent_argv'
+sleep 5
+printf '%s\\n' '$PHRASE'
+exec sleep 300
+EOF
+chmod +x "$agent"
+
+node dist/cli.js attach rg-e2e-codex --cli=codex --dangerous --command="$agent" \
+  --run-dir="$run_dir" --no-open --rebuttal=log >"$attach_out" 2>&1 &
+attach_pid=$!
+
+wait_for "$attach_out" 'watching rg-e2e-codex' 'attach spawned the codex watcher'
+tmux has-session -t '=rg-e2e-codex:' || fail 'attach did not create the codex tmux session'
+wait_for "$agent_argv" '--full-auto' 'codex agent started with --full-auto'
+grep -qx -- '--full-auto' "$agent_argv" \
+  || fail "the codex agent argv was not exactly --full-auto: $(cat "$agent_argv")"
+wait_for "$attach_out" 'Lane Confusion' 'codex watcher detected the phrase'
+grep -q 'raw_output' "$run_dir/logs/rg-e2e-codex.jsonl" \
+  || fail 'no pluk events were captured for the codex session'
+
+kill -INT "$attach_pid"
+if ! wait "$attach_pid"; then
+  fail 'codex attach did not shut down cleanly on SIGINT'
+fi
+attach_pid=
+
 echo 'e2e: PASS — watch and attach work end to end against a real tmux server'
