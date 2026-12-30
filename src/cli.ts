@@ -101,7 +101,7 @@ ${ANSI_BOLD}USAGE${ANSI_RESET}
   ${ANSI_CYAN}rationguard prompt${ANSI_RESET}                 Generate a defense table for agent prompts
     --format=yaml                      Output format: markdown (default) or yaml
 
-  ${ANSI_CYAN}rationguard add${ANSI_RESET}                    Record a new excuse sighting (auto-promotes after 3)
+  ${ANSI_CYAN}rationguard add${ANSI_RESET}                    Record a new excuse sighting (promotes the pattern at 3 total sightings)
     --excuse="<text>"                  The excuse pattern
     --rebuttal="<text>"                How to counter it
     --category=<category>              One of: false-completion, complexity-dodge,
@@ -381,9 +381,9 @@ function cmdAdd(positional: string[], flags: Record<string, string>): void {
       console.log(result.promotedUpdated ? '   Updated promoted excuse' : '   Promoted excuse unchanged');
     }
   } else if (result.isNew) {
-    console.log(`${ANSI_YELLOW}+${ANSI_RESET} Recorded new sighting (${result.count}/3 for auto-promotion)`);
+    console.log(`${ANSI_YELLOW}+${ANSI_RESET} Recorded new sighting (${result.count}/3 toward promotion)`);
   } else {
-    console.log(`${ANSI_YELLOW}↑${ANSI_RESET} Sighting count: ${result.count}/3 for auto-promotion`);
+    console.log(`${ANSI_YELLOW}↑${ANSI_RESET} Sighting count: ${result.count}/3 toward promotion`);
   }
 }
 
