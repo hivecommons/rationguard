@@ -72,6 +72,14 @@ The summary script (`.github/scripts/mutation-summary.cjs`) renders
 `reports/mutation/mutation.json` as the job summary / sticky PR comment used by
 the advisory mutation workflow, and always exits 0.
 
+Each nightly shard report covers only the files that shard mutated, so the
+nightly also records one whole-tree score per complete run — the number the
+1.0 mutation-score criterion floors against ([ROADMAP.md](ROADMAP.md), #625).
+`npm run test:mutation:whole-tree -- <report.json> [<report.json> …]`
+(`.github/scripts/mutation-whole-tree.cjs`) combines shard reports into that
+single score; it lands in the nightly run's summary and never fails on the
+score itself.
+
 CI also runs a real-tmux end-to-end job (`watch-attach-e2e`) for the watch and
 attach paths, which the stub-based unit suite cannot cover alone: it installs
 tmux on the runner and runs `.github/scripts/e2e-tmux.sh` against a private

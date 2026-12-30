@@ -16,6 +16,7 @@
     "test:workflows": "node --test .github/tests/*.test.cjs",
     "test:mutation": "stryker run",
     "test:mutation:summary": "node .github/scripts/mutation-summary.cjs",
+    "test:mutation:whole-tree": "node .github/scripts/mutation-whole-tree.cjs",
     "lint": "tsc --noEmit"
   },
   "keywords": [

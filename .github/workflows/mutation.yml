@@ -6,7 +6,10 @@
 # runs restore (#347, #400, #620) — the nightly passes --force so that seed is
 # remeasured every night (#431). Pull requests mutate only the changed src files of
 # each shard under a 20-minute budget; shards with no changed file are skipped.
-# Ratchet is a separate, later decision.
+# Ratchet: decided in #625 — the criterion stays on the 1.0 bar. Each complete
+# nightly records one whole-tree score (the `score` job) so consecutive healthy
+# nightlies establish the number `thresholds.break` is then set a few points
+# under; the score itself never fails CI.
 #
 # Shard sizing (#620): the 12-27..12-29 nightlies measured the whole-suite
 # command runner at ~0.31-0.33 minutes per non-test src line on the 4-vCPU
@@ -195,3 +198,30 @@ jobs:
             exit 1
           fi
           echo "All $expected shards produced a report; mutation scores stay advisory."
+
+  # Whole-tree score record (#625). Every shard report and per-shard summary
+  # covers only the files that shard mutated, so no existing output names the
+  # number the 1.0 mutation-score criterion floors against. This job runs only
+  # after `unmeasured` succeeded — a nightly in which every shard produced a
+  # report — combines the shard reports into one whole-tree score and writes it
+  # to the run summary, where consecutive healthy nightlies leave the record
+  # the roadmap reads before `thresholds.break` is set. The score value never
+  # fails CI; a report that cannot be read does, as a wiring bug.
+  score:
+    name: Whole-tree mutation score
+    needs: unmeasured
+    if: ${{ github.event_name != 'pull_request' && needs.unmeasured.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutation-report-*
+          path: shards
+
+      - name: Record whole-tree score
+        run: |
+          set -euo pipefail
+          npm run --silent test:mutation:whole-tree -- shards/*/reports/mutation/mutation.json | tee -a "$GITHUB_STEP_SUMMARY"

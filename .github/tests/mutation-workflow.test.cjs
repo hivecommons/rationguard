@@ -30,6 +30,10 @@
 //      of #401 silently outgrew its budget once #595/#599/#604 landed and two
 //      shards were killed mid-run two nights in a row (#620), so shard sizing
 //      is checked in PR CI instead of only in the Actions tab.
+//  10. A complete nightly records one whole-tree score (#625): the `score`
+//      job runs only after `unmeasured` succeeded, downloads the reports the
+//      shard jobs uploaded and runs the npm script that combines them, so the
+//      number the 1.0 criterion floors against exists per nightly run.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync, readdirSync } = require('node:fs');
@@ -41,6 +45,7 @@ const WORKFLOW = readFileSync(join(ROOT, '.github/workflows/mutation.yml'), 'utf
 const STRYKER = JSON.parse(readFileSync(join(ROOT, 'stryker.config.json'), 'utf8'));
 const SUMMARY = readFileSync(join(ROOT, '.github/scripts/mutation-summary.cjs'), 'utf8');
 const GITIGNORE = readFileSync(join(ROOT, '.gitignore'), 'utf8');
+const PKG = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
 
 // --- parsing -----------------------------------------------------------------
 
@@ -236,7 +241,9 @@ test('nightly Stryker step passes --force and the pull-request step does not', (
 test('unmeasured job fails a non-pull-request run when a shard has no report', () => {
   const start = WORKFLOW.indexOf('\n  unmeasured:\n');
   assert.ok(start >= 0, 'mutation.yml must define an `unmeasured` job');
-  const job = WORKFLOW.slice(start + 1);
+  const rest = WORKFLOW.slice(start + '\n  unmeasured:\n'.length);
+  const end = rest.search(/\n {2}\S/);
+  const job = `\n  unmeasured:\n${end < 0 ? rest : rest.slice(0, end)}`;
   assert.match(job, /^ {4}needs: mutation$/m);
   assert.match(job, /^ {4}if: \$\{\{ !cancelled\(\) && github\.event_name != 'pull_request' \}\}$/m);
   assert.doesNotMatch(job, /continue-on-error:/);
@@ -269,6 +276,37 @@ ${script}`], {
 
   assert.equal(run(jobs, []).status, 1, 'no report at all must fail');
   assert.equal(run(['comment'], []).status, 1, 'no shard jobs found must not pass');
+});
+
+// --- 10. a complete nightly records a whole-tree score -----------------------
+
+test('score job records the whole-tree score of a complete nightly', () => {
+  const start = WORKFLOW.indexOf('\n  score:\n');
+  assert.ok(start >= 0, 'mutation.yml must define a `score` job recording the whole-tree score (#625)');
+  const rest = WORKFLOW.slice(start + '\n  score:\n'.length);
+  const end = rest.search(/\n {2}\S/);
+  const job = `\n  score:\n${end < 0 ? rest : rest.slice(0, end)}`;
+
+  assert.match(job, /^ {4}needs: unmeasured$/m, 'the whole-tree score must be computed only from a nightly every shard of which produced a report');
+  assert.match(job, /github\.event_name != 'pull_request'/, 'the whole-tree score is a nightly record; pull requests mutate changed files only');
+  assert.match(job, /needs\.unmeasured\.result == 'success'/, 'a nightly that lost a shard has no whole-tree score to record');
+  assert.doesNotMatch(job, /continue-on-error:/, 'a score job that cannot read a shard report must fail loudly, like `unmeasured`');
+
+  const download = job.split(/\n(?= {6}- )/).find(s => /actions\/download-artifact@/.test(s));
+  assert.ok(download, 'score job must download the shard reports');
+  assert.equal(scalar(download, 'pattern'), 'mutation-report-*', 'score job must download every shard report the mutation job uploads');
+  assert.match(scalar(STEPS.find(s => /actions\/upload-artifact@/.test(s) && scalar(s, 'path') === 'reports/mutation'), 'name'),
+    /^mutation-report-\$\{\{ matrix\.shard \}\}$/, 'the download pattern must cover the artifact name the shard jobs upload');
+
+  const record = job.split(/\n(?= {6}- )/).find(s => /test:mutation:whole-tree/.test(s));
+  assert.ok(record, 'score job must run the whole-tree npm script');
+  assert.match(record, /tee -a "\$GITHUB_STEP_SUMMARY"/, 'the whole-tree score must land in the run summary, where consecutive nightlies are compared');
+
+  const script = PKG.scripts['test:mutation:whole-tree'];
+  assert.ok(script, 'package.json must define test:mutation:whole-tree');
+  const path = /^node (\S+)$/.exec(script);
+  assert.ok(path, `the npm script must run the script directly: ${script}`);
+  readFileSync(join(ROOT, path[1]), 'utf8');
 });
 
 // --- fixture self-test -------------------------------------------------------
