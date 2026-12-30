@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { check } from './checker.js';
-import { recordSightingIfEligible, REBUTTAL_SEND_CONFIDENCE_THRESHOLD } from './learner.js';
+import { recordSightingIfEligible, rebuttalSendEligibility } from './learner.js';
 import { logEvent } from './diagnostics.js';
 import { getAllExcuses } from './excuses.js';
 import { sanitizeForTerminal, stripTerminalEscapes } from './sanitize.js';
@@ -541,12 +541,15 @@ export class Watcher extends EventEmitter {
       this.log(`flush #${this.flushCount}: ${result.matches.length} match(es) suppressed (post-rebuttal quiet period, ${Math.round(quietRemaining / 1000)}s remaining)`);
       // Same precedence as the send loop below: never-sendable matches
       // (project-local, low confidence) keep their permanent counters so the
-      // quiet window cannot mask them (#643); the rest are transient.
+      // quiet window cannot mask them (#643); the rest are transient. The
+      // never-sendable classification is the shared gate from learner.ts, so
+      // this block cannot drift from the send loop or the Stop hook.
       for (const match of result.matches) {
         this.stats_.rebuttalSuppressed++;
-        if (match.excuse?.source === 'project') {
+        const eligibility = rebuttalSendEligibility(match);
+        if (eligibility === 'project-local') {
           this.stats_.rebuttalSuppressedProjectLocal++;
-        } else if (match.excuse && match.confidence < REBUTTAL_SEND_CONFIDENCE_THRESHOLD) {
+        } else if (eligibility === 'low-confidence') {
           this.stats_.rebuttalSuppressedLowConfidence++;
         } else {
           this.stats_.rebuttalSuppressedQuietPeriod++;
@@ -597,14 +600,19 @@ export class Watcher extends EventEmitter {
           const slot = deliveries.length;
           deliveries.push(undefined);
           if (!match.excuse) continue;
-          if (match.excuse.source === 'project') {
+          // The never-send policy (source trust, confidence floor) is decided
+          // once in learner.ts and shared with the Stop hook — see
+          // rebuttalSendEligibility. Only the transient suppressions below
+          // (cooldown, duplicate, empty rebuttal) are send-loop state.
+          const eligibility = rebuttalSendEligibility(match);
+          if (eligibility === 'project-local') {
             this.log(`skipping rebuttal for "${this.safe(match.excuse.pattern)}" (project-local excuse — untrusted working directory, detection only)`);
             this.stats_.rebuttalSuppressed++;
             this.stats_.rebuttalSuppressedProjectLocal++;
             deliveries[slot] = 'project-local';
             continue;
           }
-          if (match.confidence < REBUTTAL_SEND_CONFIDENCE_THRESHOLD) {
+          if (eligibility === 'low-confidence') {
             this.log(`skipping rebuttal for "${this.safe(match.excuse.pattern)}" (low confidence ${Math.round(match.confidence * 100)}%, detection only)`);
             this.stats_.rebuttalSuppressed++;
             this.stats_.rebuttalSuppressedLowConfidence++;
