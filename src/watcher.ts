@@ -514,8 +514,10 @@ export class Watcher extends EventEmitter {
     // full set per invocation): a pattern promoted by `rationguard add`, or a
     // hand-edited custom or project-local excuse, is detected by the next
     // flush instead of only by watchers started after the change (#675).
-    // Flushes are bounded to >= RAW_OUTPUT_FLUSH_MS apart and getAllExcuses()
-    // parses two small JSON files, so a plain per-flush reload stays cheap.
+    // Flushes fire on the RAW_OUTPUT_FLUSH_MS inactivity timer, a full
+    // buffer, an idle transition and stop(), so the reload rate is bounded
+    // by output rate, not time; getAllExcuses() parses two small JSON files,
+    // so a plain per-flush reload stays cheap.
     // Project-local entries stay detection-only: getAllExcuses re-applies the
     // `source` tag on every load.
     this.excuses = getAllExcuses();
