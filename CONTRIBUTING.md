@@ -185,6 +185,8 @@ git commit -s
 
 This adds a `Signed-off-by:` trailer confirming you have the right to contribute the work.
 
+Commit messages must not credit an AI tool, such as an AI co-author line; co-author lines for people are fine. The `ai-credit` check enforces this on every pull request.
+
 ## Pull requests
 
 Before submitting:

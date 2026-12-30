@@ -19,3 +19,4 @@ Do not report security vulnerabilities in a public PR. Follow [SECURITY.md](http
 - [ ] If shipped code (`src/**/*.ts` other than tests, or `dependencies` in `package.json`) changed: a line is added under `## Unreleased` in `CHANGELOG.md`
 - [ ] Behavior changes include tests
 - [ ] Commits are signed off (`git commit -s`)
+- [ ] Commit messages do not credit an AI tool (no AI co-author lines; the `ai-credit` check enforces this)
