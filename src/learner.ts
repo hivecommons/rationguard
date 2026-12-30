@@ -567,3 +567,37 @@ export function recordSightingIfEligible(match: MatchResult, options?: RecordSig
     options?.onEvent?.({ event: 'sighting_record_failed', reason: typeof code === 'string' ? code : 'error' });
   }
 }
+
+/**
+ * Why a detected match is (or is not) allowed to push a rebuttal back into
+ * the agent session. The values are the send loop's permanent suppression
+ * labels, so a caller can map them straight onto its counters.
+ */
+export type RebuttalSendEligibility = 'eligible' | 'project-local' | 'low-confidence';
+
+/**
+ * The single gate deciding whether a detected match may push a rebuttal back
+ * at the agent. Call this instead of re-spelling the source-trust and
+ * confidence-floor checks at a send site (`watch --rebuttal=send`'s send loop
+ * and the Stop/AfterAgent hook), so the send policy can't drift between the
+ * two surfaces — a missed site would fail open in the dangerous direction
+ * (the hook challenging on text the watcher refuses to send, or the reverse).
+ *
+ * Project-local excuses (`source === 'project'`) are never eligible: their
+ * rebuttals come from the (potentially untrusted) project working directory
+ * and must never be auto-typed into an agent session (see `source` on
+ * `Excuse`). Matches below `REBUTTAL_SEND_CONFIDENCE_THRESHOLD` are
+ * 'low-confidence', and so is a match without an excuse: `check()` never
+ * emits one, but `MatchResult` types `excuse` nullable, and such a match
+ * carries no rebuttal to send, so it is never eligible either.
+ *
+ * This gate owns the policy half only. The watcher's transient suppressions
+ * (post-rebuttal quiet period, per-pattern cooldown, duplicate rebuttal text,
+ * empty rebuttal) are send-loop state and deliberately stay in watcher.ts —
+ * the hook omits them via `stop_hook_active` instead.
+ */
+export function rebuttalSendEligibility(match: MatchResult): RebuttalSendEligibility {
+  if (match.excuse?.source === 'project') return 'project-local';
+  if (match.excuse === null || match.confidence < REBUTTAL_SEND_CONFIDENCE_THRESHOLD) return 'low-confidence';
+  return 'eligible';
+}
