@@ -537,8 +537,8 @@ export function listSightings(projectDir?: string): Sighting[] {
  *
  * Project-local excuses (`source === 'project'`) are excluded: their
  * patterns come from the (potentially untrusted) project working directory,
- * and `recordSighting` auto-promotes a pattern into the trusted
- * `~/.rationguard` store after `AUTO_ADD_THRESHOLD` sightings — letting an
+ * and `recordSighting` counts a pattern toward the `AUTO_ADD_THRESHOLD`
+ * promotion that only an explicit `rationguard add` performs — letting an
  * untrusted pattern count toward auto-send-eligible status would defeat the
  * project/user trust boundary enforced elsewhere (see `source` on `Excuse`).
  *

@@ -21,8 +21,8 @@ function canonical(p: string): string {
  * Project-local excuses are repo-controlled (untrusted): they are used for
  * detection/display, but their rebuttals must never be auto-sent back into
  * an agent session, and matches on them must never feed recordSighting
- * (whose counts are what rationguard add promotes into the trusted HOME
- * store at AUTO_ADD_THRESHOLD — see cli.ts/watcher.ts).
+ * (which counts a pattern toward the `AUTO_ADD_THRESHOLD` promotion that
+ * only an explicit `rationguard add` performs — see cli.ts/watcher.ts).
  */
 export function getAllExcuses(): Excuse[] {
   const custom = loadCustomExcuses().map((e): Excuse => ({ ...e, source: 'user' }));
