@@ -7,12 +7,12 @@ import { check } from './checker.js';
 import { recordSightingIfEligible, rebuttalSendEligibility } from './learner.js';
 import { logEvent } from './diagnostics.js';
 import { getAllExcuses } from './excuses.js';
+import { rawOutputFlushMs } from './defaults.js';
 import { sanitizeForTerminal, stripTerminalEscapes } from './sanitize.js';
 import type { Excuse, CheckResult, MatchResult } from './types.js';
 import type { hasControlSocket, PlukEvent, PlukEventType, Subscriber, SubscriberStats as PlukSubscriberStats, WatchOptions, WatchHandle as PlukWatchHandle, WatchStats as PlukWatchStats } from '@hivecommons/pluk';
 
 const RAW_OUTPUT_BUFFER_MAX_LINES = 20;
-const RAW_OUTPUT_FLUSH_MS = 2_000;
 const REBUTTAL_COOLDOWN_MS = 30_000;
 const POST_REBUTTAL_QUIET_MS = 60_000;
 // Delivery runs synchronously, so a sender that never returns would freeze the
@@ -547,7 +547,7 @@ export class Watcher extends EventEmitter {
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
       this.flushBuffer();
-    }, RAW_OUTPUT_FLUSH_MS);
+    }, rawOutputFlushMs());
   }
 
   private flushBuffer(): void {

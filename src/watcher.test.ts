@@ -24,6 +24,7 @@ const savedHome = process.env['HOME'];
 const savedPath = process.env['PATH'];
 const savedPlukSendBin = process.env['RATIONGUARD_PLUK_SEND_BIN'];
 const savedDeliveryTimeout = process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'];
+const savedRawFlush = process.env['RATIONGUARD_RAW_OUTPUT_FLUSH_MS'];
 const savedCwd = process.cwd();
 
 before(() => {
@@ -60,6 +61,8 @@ after(() => {
   else process.env['RATIONGUARD_PLUK_SEND_BIN'] = savedPlukSendBin;
   if (savedDeliveryTimeout === undefined) delete process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'];
   else process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'] = savedDeliveryTimeout;
+  if (savedRawFlush === undefined) delete process.env['RATIONGUARD_RAW_OUTPUT_FLUSH_MS'];
+  else process.env['RATIONGUARD_RAW_OUTPUT_FLUSH_MS'] = savedRawFlush;
   delete process.env['RG_TEST_ARGS_FILE'];
   delete process.env['RG_TEST_TMUX_ARGS_FILE'];
   fs.rmSync(sandbox, { recursive: true, force: true });
@@ -74,6 +77,7 @@ beforeEach(() => {
   process.env['PATH'] = savedPath;
   delete process.env['RATIONGUARD_PLUK_SEND_BIN'];
   delete process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'];
+  delete process.env['RATIONGUARD_RAW_OUTPUT_FLUSH_MS'];
 });
 
 interface WatcherInternals {
@@ -1486,6 +1490,56 @@ describe('timed flush', () => {
     assert.strictEqual(w.buffer.length, 0);
     watcher.stop();
   });
+
+  it('flushes on the RATIONGUARD_RAW_OUTPUT_FLUSH_MS test hook instead of the 2s default', async () => {
+    // The CLI tests run real subprocesses, so they cannot drive this timer
+    // with mock.timers; the env hook is what lets them skip the 2s wait.
+    process.env['RATIONGUARD_RAW_OUTPUT_FLUSH_MS'] = '50';
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const { watcher, detections } = makeWatcher();
+    const w = internals(watcher);
+    w.handleEvent(rawOutput('test-session', 'no work found'));
+    const detected = once(watcher, 'detection');
+    mock.timers.tick(49);
+    assert.strictEqual(detections.length, 0, 'must not flush before the overridden interval elapses');
+    mock.timers.tick(1);
+    await detected;
+    assert.strictEqual(detections.length, 1);
+    watcher.stop();
+  });
+
+  it('clamps RATIONGUARD_RAW_OUTPUT_FLUSH_MS to a floor so a typo cannot spam flushes', async () => {
+    process.env['RATIONGUARD_RAW_OUTPUT_FLUSH_MS'] = '1';
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const { watcher, detections } = makeWatcher();
+    const w = internals(watcher);
+    w.handleEvent(rawOutput('test-session', 'no work found'));
+    const detected = once(watcher, 'detection');
+    mock.timers.tick(9);
+    assert.strictEqual(detections.length, 0, 'a sub-floor interval must be clamped, not honored');
+    mock.timers.tick(1);
+    await detected;
+    assert.strictEqual(detections.length, 1);
+    watcher.stop();
+  });
+
+  // setTimeout runs a delay above 2^31-1 ms after 1 ms, so a huge value must
+  // not reach it. A value that is no usable interval keeps the 2s default.
+  for (const [value, interval] of [['1e12', 60_000], ['60001', 60_000], ['60000', 60_000], ['-5', FLUSH_MS], ['Infinity', FLUSH_MS], ['abc', FLUSH_MS]] as const) {
+    it(`flushes after ${interval} ms when RATIONGUARD_RAW_OUTPUT_FLUSH_MS is ${value}`, async () => {
+      process.env['RATIONGUARD_RAW_OUTPUT_FLUSH_MS'] = value;
+      mock.timers.enable({ apis: ['setTimeout'] });
+      const { watcher, detections } = makeWatcher();
+      internals(watcher).handleEvent(rawOutput('test-session', 'no work found'));
+      const detected = once(watcher, 'detection');
+      mock.timers.tick(interval - 1);
+      assert.strictEqual(detections.length, 0, 'must not flush before the interval elapses');
+      mock.timers.tick(1);
+      await detected;
+      assert.strictEqual(detections.length, 1);
+      watcher.stop();
+    });
+  }
 });
 
 describe('flush gating and rebuttal timing boundaries', () => {
