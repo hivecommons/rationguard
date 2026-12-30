@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { check, generatePromptBlock } from './checker.js';
+import { check } from './checker.js';
 import { recordSightingIfEligible, REBUTTAL_SEND_CONFIDENCE_THRESHOLD } from './learner.js';
 import { getAllExcuses } from './excuses.js';
 import { CATEGORY_LABELS } from './types.js';
@@ -9,7 +9,7 @@ import { sanitizeForTerminal, stringifyForTerminal, stripTerminalEscapes } from 
 import { logEvent } from './diagnostics.js';
 import fs from 'node:fs';
 import { COMMAND_FLAGS, parseFlags, rejectUnsupportedFlags, requirePathFlag, requireBooleanFlag, requireOneOf } from './flags.js';
-import { ANSI_RED, ANSI_GREEN, ANSI_CYAN, ANSI_DIM, ANSI_BOLD, ANSI_RESET, colorConfidence, provenanceTag, cmdAdd, cmdList, cmdSightings } from './cli_records.js';
+import { ANSI_RED, ANSI_GREEN, ANSI_CYAN, ANSI_DIM, ANSI_BOLD, ANSI_RESET, colorConfidence, provenanceTag, cmdAdd, cmdList, cmdPrompt, cmdSightings } from './cli_records.js';
 import { cmdAttach, cmdSessions, cmdWatch } from './cli_session.js';
 
 const HELP = `${ANSI_BOLD}rationguard${ANSI_RESET} — Detect and rebut rationalization patterns in AI agent output
@@ -266,25 +266,6 @@ async function cmdHook(positional: string[]): Promise<void> {
     console.error(`rationguard: ${sanitizeForTerminal(match.excuse!.category)} — ${sanitizeForTerminal(match.excuse!.rebuttal)}`);
   }
   process.exitCode = 2;
-}
-
-function cmdPrompt(flags: Record<string, string>): void {
-  requireOneOf('format', flags['format'], ['markdown', 'yaml'], 'Valid values');
-  // Project-local excuses come from the (potentially untrusted) working
-  // directory — a cloned repo must never inject text into a block that is
-  // destined for agent instructions. Builtin + user excuses only.
-  const allExcuses = getAllExcuses().filter(e => e.source !== 'project');
-  const block = generatePromptBlock({ excuses: allExcuses });
-
-  if (flags['format'] === 'yaml') {
-    console.log('rationalization_defense: |');
-    for (const line of block.split('\n')) {
-      console.log(`  ${line}`);
-    }
-    return;
-  }
-
-  console.log(block);
 }
 
 // Shorthand and implicit checks must not silently ignore another command's

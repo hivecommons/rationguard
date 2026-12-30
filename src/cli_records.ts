@@ -1,9 +1,10 @@
 import { recordSighting, listSightings, AUTO_LEARN_CONFIDENCE_THRESHOLD } from './learner.js';
 import { getAllExcuses } from './excuses.js';
+import { generatePromptBlock } from './checker.js';
 import { CATEGORY_LABELS } from './types.js';
 import type { ExcuseCategory, Excuse } from './types.js';
 import { sanitizeForTerminal, stringifyForTerminal } from './sanitize.js';
-import { requireBooleanFlag, requireValueFlag } from './flags.js';
+import { requireBooleanFlag, requireOneOf, requireValueFlag } from './flags.js';
 
 export const ANSI_RED = '\x1b[31m';
 export const ANSI_YELLOW = '\x1b[33m';
@@ -141,4 +142,23 @@ export function cmdSightings(flags: Record<string, string>): void {
     console.log(`  ${ANSI_BOLD}${s.count}×${ANSI_RESET} "${sanitizeForTerminal(s.text)}" ${ANSI_DIM}[${category}]${ANSI_RESET} ${status}`);
   }
   console.log();
+}
+
+export function cmdPrompt(flags: Record<string, string>): void {
+  requireOneOf('format', flags['format'], ['markdown', 'yaml'], 'Valid values');
+  // Project-local excuses come from the (potentially untrusted) working
+  // directory — a cloned repo must never inject text into a block that is
+  // destined for agent instructions. Builtin + user excuses only.
+  const allExcuses = getAllExcuses().filter(e => e.source !== 'project');
+  const block = generatePromptBlock({ excuses: allExcuses });
+
+  if (flags['format'] === 'yaml') {
+    console.log('rationalization_defense: |');
+    for (const line of block.split('\n')) {
+      console.log(`  ${line}`);
+    }
+    return;
+  }
+
+  console.log(block);
 }
