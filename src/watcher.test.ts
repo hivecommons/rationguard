@@ -1369,6 +1369,36 @@ describe('flush gating and rebuttal timing boundaries', () => {
     watcher.stop();
   });
 
+  it('keeps attributing a project-local match to rebuttalSuppressedProjectLocal inside the quiet period (#643)', () => {
+    writeProjectExcuses([
+      { pattern: 'quux project excuse', rebuttal: 'injected', category: 'deferral', keywords: ['quux project'] },
+    ]);
+    mock.timers.enable({ apis: ['Date'], now: NOW });
+    const { watcher, detections } = makeWatcher({ rebuttal: 'send' });
+    const w = internals(watcher);
+    w.lastRebuttalSentAt = NOW - QUIET_MS + 1;
+    w.handleEvent(rawOutput('test-session', 'quux project excuse'));
+    w.handleEvent(stateChange('test-session', 'working', 'idle'));
+    watcher.stop();
+    assert.strictEqual(detections.length, 0);
+    assertSuppressedOnly(watcher, 'rebuttalSuppressedProjectLocal', 1);
+  });
+
+  it('keeps attributing a low-confidence match to rebuttalSuppressedLowConfidence inside the quiet period (#643)', () => {
+    writeUserExcuses([
+      { pattern: 'zorble exact phrase', rebuttal: 'low confidence rebuttal', category: 'deferral', keywords: ['zorble', 'frobnitz'] },
+    ]);
+    mock.timers.enable({ apis: ['Date'], now: NOW });
+    const { watcher, detections } = makeWatcher({ rebuttal: 'send' });
+    const w = internals(watcher);
+    w.lastRebuttalSentAt = NOW - QUIET_MS + 1;
+    w.handleEvent(rawOutput('test-session', 'the zorble is in the queue'));
+    w.handleEvent(stateChange('test-session', 'working', 'idle'));
+    watcher.stop();
+    assert.strictEqual(detections.length, 0);
+    assertSuppressedOnly(watcher, 'rebuttalSuppressedLowConfidence', 1);
+  });
+
   it('ends the quiet period exactly 60s after the last rebuttal was sent', () => {
     mock.timers.enable({ apis: ['Date'], now: NOW });
     const { watcher, detections } = makeWatcher();
