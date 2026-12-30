@@ -1038,7 +1038,7 @@ describe('rebuttal delivery logging without --verbose', () => {
     const logs = runWithLogs({ logFormat: 'json' }, tmuxBinDir);
     const parsed = logs.map(l => JSON.parse(l) as Record<string, unknown>);
     assert.strictEqual(parsed.length, 1);
-    assert.deepStrictEqual(Object.keys(parsed[0]).sort(), ['delivery', 'event', 'level', 'rationguard_event', 'session', 'timestamp']);
+    assert.deepStrictEqual(Object.keys(parsed[0]).sort(), ['delivery', 'event', 'flush', 'level', 'match', 'rationguard_event', 'session', 'timestamp']);
     assert.strictEqual(parsed[0]['event'], 'rebuttal_delivery');
     assert.strictEqual(parsed[0]['session'], 'test-session');
     assert.strictEqual(parsed[0]['delivery'], 'tmux');
@@ -1054,10 +1054,55 @@ describe('rebuttal delivery logging without --verbose', () => {
     const parsed = logs.map(l => JSON.parse(l) as Record<string, unknown>);
     assert.strictEqual(parsed.length, 1);
     assert.strictEqual(parsed[0]['delivery'], 'failed');
-    assert.deepStrictEqual(Object.keys(parsed[0]).sort(), ['delivery', 'event', 'level', 'rationguard_event', 'reason', 'session', 'timestamp']);
+    assert.deepStrictEqual(Object.keys(parsed[0]).sort(), ['delivery', 'event', 'flush', 'level', 'match', 'rationguard_event', 'reason', 'session', 'timestamp']);
     assert.strictEqual(parsed[0]['reason'], 'tmux_not_found');
     assert.strictEqual(parsed[0]['rationguard_event'], 1);
     assert.strictEqual(parsed[0]['level'], 'warn');
+  });
+
+  it('joins a rebuttal_delivery failure to its detection and match via flush and match (#657)', () => {
+    // Two user excuses losing their rebuttals in one flush: without a shared
+    // id, the two timeout reasons could not be assigned to the matches that
+    // lost them.
+    writeUserExcuses([
+      { pattern: 'join flush first excuse', rebuttal: 'first join rebuttal', category: 'deferral', keywords: ['join flush first'] },
+      { pattern: 'join flush second excuse', rebuttal: 'second join rebuttal', category: 'deferral', keywords: ['join flush second'] },
+    ]);
+    const hangDir = fs.mkdtempSync(path.join(sandbox, 'join-hang-'));
+    const hungPluk = path.join(hangDir, 'pluk-send');
+    fs.writeFileSync(hungPluk, '#!/bin/sh\nPATH=/usr/bin:/bin\nexec sleep 5\n');
+    fs.chmodSync(hungPluk, 0o755);
+    // tmuxBinDir's fake records any call, so a stray tmux retry is caught.
+    process.env['PATH'] = tmuxBinDir;
+    process.env['RATIONGUARD_PLUK_SEND_BIN'] = hungPluk;
+    process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS'] = '200';
+    fs.rmSync(tmuxArgsFile, { force: true });
+    const logs: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => { logs.push(args.join(' ')); };
+    try {
+      const { watcher, detections } = makeWatcher({ rebuttal: 'send', logFormat: 'json' });
+      const w = internals(watcher);
+      w.handleEvent(rawOutput('test-session', 'join flush first excuse, then join flush second excuse'));
+      w.handleEvent(stateChange('test-session', 'working', 'idle'));
+      watcher.stop();
+      assert.strictEqual(detections.length, 1);
+      assert.deepStrictEqual(detections[0].deliveries, ['failed', 'failed']);
+      const events = logs.map(l => JSON.parse(l) as Record<string, unknown>);
+      assert.strictEqual(events.length, 2);
+      assert.deepStrictEqual(events.map(e => e['match']), [0, 1], 'one event per match, in match order');
+      for (const ev of events) {
+        assert.strictEqual(ev['flush'], detections[0].flush, 'the event must carry the detection\'s flush id');
+        const match = detections[0].matches[ev['match'] as number];
+        assert.ok(match?.excuse, `match index ${String(ev['match'])} has no excuse`);
+        assert.ok(detections[0].failedRebuttals?.includes(match.excuse.pattern), 'the joined match is the one that lost its rebuttal');
+        assert.strictEqual(ev['delivery'], 'failed');
+        assert.strictEqual(ev['reason'], 'timeout');
+      }
+      assert.ok(!fs.existsSync(tmuxArgsFile), 'no tmux retry after a pluk-send timeout');
+    } finally {
+      console.error = originalError;
+    }
   });
 
   for (const [stderrText, reason] of [

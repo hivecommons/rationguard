@@ -2069,6 +2069,58 @@ describe('watch (live subscribe)', () => {
     }
   });
 
+  it('joins a failed delivery event to its --json detection record (#657)', async () => {
+    const session = 'watch-json-join';
+    const { runDir, logFile } = makeRunDir(`${session}-run-dir`, session, []);
+    const binDir = path.join(sandbox, `${session}-bin`);
+    fs.mkdirSync(binDir, { recursive: true });
+    const pattern = 'zorble json join';
+    const dir = path.join(homeDir, '.rationguard');
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dir, 'custom-excuses.json'),
+      JSON.stringify([
+        { pattern, rebuttal: 'json join rebuttal', category: 'deferral', keywords: [pattern] },
+      ]) + '\n',
+    );
+
+    // PATH holds no tmux and the pluk-send bin does not exist, so the delivery
+    // fails with reason tmux_not_found and lands on stderr as a warn event.
+    const h = spawnWatch(
+      [session, `--run-dir=${runDir}`, '--rebuttal=send', '--json', '--log-format=json'],
+      { PATH: binDir, RATIONGUARD_PLUK_SEND_BIN: path.join(binDir, 'pluk-send') },
+    );
+
+    const lines = jsonlLines([
+      plukEvent(session, 'raw_output', { line: pattern }),
+      plukEvent(session, 'state_change', { from: 'working', to: 'idle' }),
+    ]);
+    for (let i = 0; i < 40 && !h.stdout().includes('"matches"'); i++) {
+      fs.appendFileSync(logFile, lines);
+      await sleep(250);
+    }
+
+    h.child.kill('SIGINT');
+    assert.strictEqual(await waitForExit(h.child), 0);
+
+    const jsonLine = h.stdout().split('\n').find(l => l.startsWith('{'));
+    assert.ok(jsonLine, `no JSON detection in: ${h.stdout()} ${h.stderr()}`);
+    const detection = JSON.parse(jsonLine) as {
+      flush: number;
+      matches: Array<{ pattern: string; delivery?: string }>;
+    };
+    const eventLine = h.stderr().split('\n').find(l => l.includes('"rebuttal_delivery"'));
+    assert.ok(eventLine, `no delivery event in: ${h.stderr()}`);
+    const event = JSON.parse(eventLine) as { flush: number; match: number; delivery: string; reason: string };
+    // The join the runbook documents: the same flush id, and a match index
+    // that points at the match whose rebuttal was lost.
+    assert.strictEqual(event.flush, detection.flush);
+    assert.strictEqual(detection.matches[event.match]?.pattern, pattern);
+    assert.strictEqual(detection.matches[event.match]?.delivery, 'failed');
+    assert.strictEqual(event.delivery, 'failed');
+    assert.strictEqual(event.reason, 'tmux_not_found');
+  });
+
   it('reports project-local and low-confidence delivery in --json send mode', async () => {
     const session = 'watch-json-skips';
     const { runDir, logFile } = makeRunDir('watch-json-skips-run-dir', session, []);
