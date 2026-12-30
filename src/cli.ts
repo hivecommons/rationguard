@@ -75,6 +75,8 @@ ${ANSI_BOLD}USAGE${ANSI_RESET}
   ${ANSI_CYAN}rationguard check${ANSI_RESET} --file=<path>    Check file contents
   echo "..." | ${ANSI_CYAN}rationguard check${ANSI_RESET}     Check piped input
     --fail-on-match                    Exit 2 when any pattern matches (for hooks/CI gates; 1 = usage error)
+    --json                             Output results as JSON
+    --log-format=json                  Log match events as JSON lines on stderr
 
   ${ANSI_CYAN}rationguard hook${ANSI_RESET}                   Stop/AfterAgent hook (Claude Code, Codex, Gemini CLI):
                                      read the hook JSON from stdin, challenge the response by
@@ -106,7 +108,9 @@ ${ANSI_BOLD}USAGE${ANSI_RESET}
                                        deferral, lane-confusion, partial-credit
 
   ${ANSI_CYAN}rationguard list${ANSI_RESET}                   Show all known excuses (built-in + custom)
+    --json                             Output all excuses as JSON
   ${ANSI_CYAN}rationguard sightings${ANSI_RESET}              Show recorded sightings and their counts
+    --json                             Output sightings as JSON
 
   ${ANSI_CYAN}rationguard help${ANSI_RESET}                   Show this help
   ${ANSI_CYAN}rationguard <command> --help${ANSI_RESET}     Show this help (also -h)
@@ -129,8 +133,11 @@ ${ANSI_BOLD}REAL-TIME DETECTION${ANSI_RESET}
 ${ANSI_BOLD}AUTO-LEARNING${ANSI_RESET}
 
   When ${ANSI_CYAN}rationguard check${ANSI_RESET} finds no match but the text looks like an excuse,
-  use ${ANSI_CYAN}rationguard add${ANSI_RESET} to record a sighting. After ${ANSI_BOLD}3 sightings${ANSI_RESET} of the
-  same pattern, it auto-promotes to a custom excuse in ~/.rationguard/custom-excuses.json.
+  use ${ANSI_CYAN}rationguard add${ANSI_RESET} to record a sighting. Only ${ANSI_CYAN}rationguard add${ANSI_RESET} promotes:
+  when a pattern's total sighting count (detections included) reaches ${ANSI_BOLD}3${ANSI_RESET},
+  ${ANSI_CYAN}rationguard add${ANSI_RESET} promotes it to a custom excuse in ~/.rationguard/custom-excuses.json.
+  Sightings recorded from ${ANSI_CYAN}check${ANSI_RESET}/${ANSI_CYAN}watch${ANSI_RESET}/${ANSI_CYAN}hook${ANSI_RESET} detections are
+  count-only and never promote.
 
 ${ANSI_BOLD}MODES${ANSI_RESET}
 
@@ -695,6 +702,8 @@ async function cmdWatch(positional: string[], flags: Record<string, string>): Pr
         console.log(stringifyForTerminal({
           timestamp: detection.timestamp,
           session,
+          // Join key for the rebuttal_delivery stderr events of this flush (#657).
+          flush: detection.flush,
           ...(detection.seqFirst !== undefined && detection.seqLast !== undefined ? { seqFirst: detection.seqFirst, seqLast: detection.seqLast } : {}),
           matches: detection.matches.map((m, i) => ({
             pattern: m.excuse?.pattern,

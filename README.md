@@ -160,6 +160,9 @@ SESSION          CLI       STATE     TMUX  LAST ACTIVITY EVENTS
 scanner          claude    working   ●     2s ago        1204
 helper           claude    idle      ●     45s ago       892
 
+# Same list as JSON (one object per session, for jq or dashboards)
+rationguard sessions --json
+
 # Watch one
 rationguard watch scanner --rebuttal=send
 ```
@@ -174,10 +177,13 @@ to override pluk's CLI pattern directory (applies only with `--mode=watch`;
 `--mode=subscribe`; `--cli` is accepted there without a warning). A pluk-send failure that falls
 back to tmux is always logged as one line; add `--log-format=json` to emit
 bounded JSON lines (`rationguard_event`, `event`, `level`, `session`,
-`delivery`, `timestamp`) on stderr instead; `level` is `info` for a delivered
+`delivery`, `flush`, `match`, `timestamp`) on stderr instead; `level` is `info` for a delivered
 rebuttal and `warn` for a lost one, and a `failed` delivery also carries a
 `reason` (`tmux_not_found`, `session_not_found`, `tmux_error`, `timeout` or
-`control_socket`). A session with a pluk control socket never falls back to
+`control_socket`). `flush` and `match` join each line to the `--json`
+detection record of the same flush on stdout (`flush` is that record's
+`flush` field, `match` the index into its `matches`), so a failure `reason`
+names the exact match that lost its rebuttal. A session with a pluk control socket never falls back to
 tmux. This needs 0.17.0: on 0.16.0 and earlier a tmux
 session of the same name can receive the rebuttal plus Enter, see
 [the watch runbook](runbooks/watch-session-degraded.md#0160-and-earlier).
@@ -238,8 +244,10 @@ rationguard watch my-agent --rebuttal=send
 
 # JSON output for dashboards (with --rebuttal=send each match carries `delivery`:
 # sent | failed | suppressed | project-local | low-confidence, and the line carries
-# `sentRebuttals` / `failedRebuttals` / `seqFirst` / `seqLast` when present; the last two
-# are the pluk event seq range of the buffered output behind the match)
+# `sentRebuttals` / `failedRebuttals` when present; every line also carries `flush`,
+# the id its rebuttal_delivery stderr events share under --log-format=json, and
+# `seqFirst` / `seqLast` when known, the pluk event seq range of the buffered output
+# behind the detection)
 rationguard watch my-agent --json
 
 # Classify stdin through pluk's pattern matcher instead of tailing the JSONL log
@@ -444,7 +452,7 @@ Outputs a markdown table by default (or a YAML block with `--format=yaml`; `--fo
 
 ## Auto-Learning
 
-rationguard learns new excuse patterns from your agents over time.
+rationguard counts excuse patterns it sees and learns new ones from repeated sightings. Detections only count; promotion into a custom excuse is always an explicit `rationguard add`.
 
 ```bash
 # Record a new excuse
@@ -452,13 +460,18 @@ rationguard add "synergizing the deliverables" \
   --category=false-completion \
   --rebuttal="That is not an action. State what you actually did."
 
-# After 3 sightings, auto-promotes to a custom excuse
+# Lists recorded sightings and their counts
 rationguard sightings
+
+# Machine-readable output: the excuse store / sightings as a JSON array
+# (for jq, or diffing the store between machines)
+rationguard list --json
+rationguard sightings --json
 ```
 
-`rationguard add` and `rationguard sightings` always use the trusted per-user `~/.rationguard/` store. `add` records sightings in `~/.rationguard/sightings.json`; after 3 sightings of the same pattern, it promotes the pattern into `~/.rationguard/custom-excuses.json`. `sightings` lists the recorded sightings.
+`rationguard add` and `rationguard sightings` always use the trusted per-user `~/.rationguard/` store. `add` records sightings in `~/.rationguard/sightings.json` and is the only command that promotes: when a pattern's total sighting count reaches 3, `add` promotes the pattern into `~/.rationguard/custom-excuses.json`. Sightings recorded automatically from `check`, `watch` and `hook` detections are count-only — they increment the count (shown by `sightings` as `3/3`), but they never promote, so a recurring detected excuse needs an explicit `rationguard add` to become a custom excuse. `sightings` lists the recorded sightings; `list` shows every known excuse (built-in + custom), and both take `--json` to print the same data as a JSON array for scripting (`jq`, diffing the store between machines).
 
-Auto-learning from `check` and `watch` is best-effort: if `~/.rationguard/` cannot be written (read-only HOME, permission denied), detection and rebuttals still work and the sighting is skipped silently. See `runbooks/learned-excuses-store.md` to diagnose a store that stops accumulating sightings.
+Auto-learning from `check`, `watch` and `hook` is best-effort: if `~/.rationguard/` cannot be written (read-only HOME, permission denied), detection and rebuttals still work and the sighting is skipped silently. See `runbooks/learned-excuses-store.md` to diagnose a store that stops accumulating sightings.
 
 A project-local `./.rationguard/custom-excuses.json` is read-only to the CLI and untrusted: its excuses are used for detection/display, but their rebuttals are never auto-sent and matches on them never count toward auto-promotion.
 
@@ -510,6 +523,7 @@ const fullBlock = generatePromptBlock({ excuses: getAllExcuses() });
 | `rationguard attach <session> --dangerous` | Start agent + pluk + rationguard + terminal (skip permissions) |
 | `rationguard <command> --help` (or `-h`) | Show usage from any position, without running the command |
 | `rationguard sessions` (alias: `ls`) | List active pluk-monitored agent sessions |
+| `rationguard sessions --json` | List active sessions as a JSON array |
 | `rationguard watch <session>` | Real-time detection via pluk |
 | `rationguard watch <session> --rebuttal=send` | Detect and auto-rebut (30s cooldown + 60s quiet period) |
 | `rationguard check <text>` | Check for excuse patterns |
@@ -522,7 +536,9 @@ const fullBlock = generatePromptBlock({ excuses: getAllExcuses() });
 | `rationguard attach <session> --no-open --verbose` | Skip opening a terminal window and print debug output |
 | `rationguard add "excuse" --category=...` | Record an excuse sighting |
 | `rationguard list` | Show all known excuses |
+| `rationguard list --json` | Show all known excuses as a JSON array |
 | `rationguard sightings` | Show recorded sightings and counts |
+| `rationguard sightings --json` | Show recorded sightings as a JSON array |
 
 ---
 
