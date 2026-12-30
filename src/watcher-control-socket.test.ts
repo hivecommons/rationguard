@@ -5,9 +5,6 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-// pluk does not export this from its package root; importing its own path
-// helper keeps the watcher's socket lookup from drifting from pluk's layout.
-import { controlSocketPath } from '@hivecommons/pluk/dist/control.js';
 import { createWatcher, type WatcherDetection } from './watcher.js';
 import type { PlukEvent } from '@hivecommons/pluk';
 
@@ -38,7 +35,8 @@ before(async () => {
   process.env['RG_TEST_TMUX_ARGS_FILE'] = tmuxArgsFile;
   process.env['RG_TEST_RUN_DIR_FILE'] = runDirFile;
 
-  const socketPath = controlSocketPath(SESSION, runDir);
+  // The socket path pluk documents as stable in its docs/control-protocol.md.
+  const socketPath = path.join(runDir, 'sessions', `${SESSION}.sock`);
   fs.mkdirSync(path.dirname(socketPath), { recursive: true });
   server = net.createServer();
   server.listen(socketPath);

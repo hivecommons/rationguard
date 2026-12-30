@@ -1,15 +1,15 @@
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync, lstatSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { check } from './checker.js';
 import { recordSightingIfEligible, REBUTTAL_SEND_CONFIDENCE_THRESHOLD } from './learner.js';
 import { logEvent } from './diagnostics.js';
 import { getAllExcuses } from './excuses.js';
 import { sanitizeForTerminal, stripTerminalEscapes } from './sanitize.js';
 import type { Excuse, CheckResult, MatchResult } from './types.js';
+import { hasControlSocket } from '@hivecommons/pluk';
 import type { PlukEvent, PlukEventType, Subscriber, SubscriberStats as PlukSubscriberStats, WatchOptions, WatchHandle as PlukWatchHandle, WatchStats as PlukWatchStats } from '@hivecommons/pluk';
 
 const RAW_OUTPUT_BUFFER_MAX_LINES = 20;
@@ -79,27 +79,6 @@ const SESSION_NAME_RE = /^[a-zA-Z0-9_-]+$/;
  */
 function exactTarget(session: string): string {
   return `=${session}:`;
-}
-
-/**
- * True when pluk's run dir holds a control socket for the session, meaning the
- * session does not live on tmux and a tmux session of the same name is
- * unrelated. Mirrors `hasControlSocket` in pluk's control.ts and run-dir.ts,
- * which the package root does not export: `<run-dir>/sessions/<name>.sock`,
- * trusted only when owned by this user.
- */
-function hasControlSocket(session: string, runDir?: string): boolean {
-  const root = runDir?.trim()
-    || process.env['PLUK_RUN_DIR']?.trim()
-    || (process.env['XDG_RUNTIME_DIR']
-      ? join(process.env['XDG_RUNTIME_DIR'], 'pluk')
-      : join(tmpdir(), `pluk-${process.getuid?.() ?? 'user'}`));
-  try {
-    const info = lstatSync(join(resolve(root), 'sessions', `${session}.sock`));
-    return info.isSocket() && (process.getuid === undefined || info.uid === process.getuid());
-  } catch {
-    return false;
-  }
 }
 
 /**
