@@ -147,7 +147,8 @@ describe('help', () => {
   // Derive both sets mechanically so the next flag added to one side without
   // the other fails here instead of shipping silently.
   describe('help text and parseFlags agree on the flag set', () => {
-    const source = fs.readFileSync(CLI, 'utf-8');
+    // The CLI is split across cli.js, cli_records.js and cli_session.js; the flags are read in all of them.
+    const source = ['cli.js', 'cli_records.js', 'cli_session.js'].map(f => fs.readFileSync(path.join(path.dirname(CLI), f), 'utf-8')).join('\n');
     const skip = sourceIsInstrumented(source) && SKIP_UNDER_MUTATION;
     const parsed = new Set([...source.matchAll(/flags\['([a-z-]+)'\]/g)].map(m => m[1]));
     const documented = new Set([...stripAnsi(run(['help']).stdout).matchAll(/(?<![\w-])--([a-z][a-z-]*)/g)].map(m => m[1]));
@@ -3489,7 +3490,7 @@ describe('check --fail-on-match', () => {
     };
 
     it('covers every dispatched command and matches the flags each handler reads', (t) => {
-      const src = fs.readFileSync(path.resolve(path.dirname(CLI), '..', 'src', 'cli.ts'), 'utf-8');
+      const src = ['cli.ts', 'cli_records.ts', 'cli_session.ts'].map(f => fs.readFileSync(path.resolve(path.dirname(CLI), '..', 'src', f), 'utf-8')).join('\n');
       if (sourceIsInstrumented(src)) return t.skip(SKIP_UNDER_MUTATION);
       const dispatched = new Set([...(src.match(/switch \(command\) \{([\s\S]*?)\n  \}/)?.[1] ?? '').matchAll(/case '([a-z]+)':/g)].map((m) => m[1]));
       for (const skipped of ['ls', 'help', '']) dispatched.delete(skipped);
@@ -3550,7 +3551,7 @@ describe('check --fail-on-match', () => {
   });
 
   it('keeps KNOWN_FLAGS in sync with HELP and the flags read in cli.ts', (t) => {
-    const src = fs.readFileSync(path.resolve(path.dirname(CLI), '..', 'src', 'cli.ts'), 'utf-8');
+    const src = ['cli.ts', 'cli_records.ts', 'cli_session.ts'].map(f => fs.readFileSync(path.resolve(path.dirname(CLI), '..', 'src', f), 'utf-8')).join('\n');
     const flagsSrc = fs.readFileSync(path.resolve(path.dirname(CLI), '..', 'src', 'flags.ts'), 'utf-8');
     // Shards instrument disjoint file sets: skip when either parsed file is instrumented.
     if (sourceIsInstrumented(src) || sourceIsInstrumented(flagsSrc)) return t.skip(SKIP_UNDER_MUTATION);

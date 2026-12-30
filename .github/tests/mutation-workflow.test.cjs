@@ -217,7 +217,7 @@ test('every shard fits the nightly step budget at the measured nightly rate', ()
       `shard ${shard} is ${lines} non-test src lines (${files.join(',')}), ` +
       `≈ ${Math.round(estimate)} min at the measured ${NIGHTLY_RATE_MIN_PER_LINE} min/line nightly rate, ` +
       `over the ${budget}-minute step budget: move files to another shard or split one ` +
-      `(src/cli.ts alone is ~888 lines and needs a shard of its own, #620)`);
+      `(the src/cli*.ts files (split across three files) needs a shard of its own, #620)`);
   }
 });
 
