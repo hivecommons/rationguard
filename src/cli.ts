@@ -75,6 +75,8 @@ ${ANSI_BOLD}USAGE${ANSI_RESET}
   ${ANSI_CYAN}rationguard check${ANSI_RESET} --file=<path>    Check file contents
   echo "..." | ${ANSI_CYAN}rationguard check${ANSI_RESET}     Check piped input
     --fail-on-match                    Exit 2 when any pattern matches (for hooks/CI gates; 1 = usage error)
+    --json                             Output results as JSON
+    --log-format=json                  Log match events as JSON lines on stderr
 
   ${ANSI_CYAN}rationguard hook${ANSI_RESET}                   Stop/AfterAgent hook (Claude Code, Codex, Gemini CLI):
                                      read the hook JSON from stdin, challenge the response by
@@ -106,7 +108,9 @@ ${ANSI_BOLD}USAGE${ANSI_RESET}
                                        deferral, lane-confusion, partial-credit
 
   ${ANSI_CYAN}rationguard list${ANSI_RESET}                   Show all known excuses (built-in + custom)
+    --json                             Output all excuses as JSON
   ${ANSI_CYAN}rationguard sightings${ANSI_RESET}              Show recorded sightings and their counts
+    --json                             Output sightings as JSON
 
   ${ANSI_CYAN}rationguard help${ANSI_RESET}                   Show this help
   ${ANSI_CYAN}rationguard <command> --help${ANSI_RESET}     Show this help (also -h)
