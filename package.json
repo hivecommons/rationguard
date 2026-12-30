@@ -69,7 +69,7 @@
     "typescript": "^5.7.0"
   },
   "dependencies": {
-    "@hivecommons/pluk": "^0.14.0"
+    "@hivecommons/pluk": "^0.15.0"
   },
   "overrides": {
     "minimatch": "^11.0.8",

@@ -5,9 +5,6 @@ import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
-// pluk does not export this from its package root; importing its own path
-// helper keeps the watcher's socket lookup from drifting from pluk's layout.
-import { controlSocketPath } from '@hivecommons/pluk/dist/control.js';
 import { createWatcher, type WatcherDetection } from './watcher.js';
 import type { PlukEvent } from '@hivecommons/pluk';
 
@@ -38,7 +35,8 @@ before(async () => {
   process.env['RG_TEST_TMUX_ARGS_FILE'] = tmuxArgsFile;
   process.env['RG_TEST_RUN_DIR_FILE'] = runDirFile;
 
-  const socketPath = controlSocketPath(SESSION, runDir);
+  // The socket path pluk documents as stable in its docs/control-protocol.md.
+  const socketPath = path.join(runDir, 'sessions', `${SESSION}.sock`);
   fs.mkdirSync(path.dirname(socketPath), { recursive: true });
   server = net.createServer();
   server.listen(socketPath);
@@ -65,10 +63,15 @@ function event(session: string, type: PlukEvent['type'], data: Record<string, st
   return { v: 1, ts: new Date().toISOString(), seq: 1, pid: 1, session, pane: '0', source: 'test', type, data };
 }
 
-function detect(session: string, opts: { runDir?: string; logFormat?: 'json' }): { detection: WatcherDetection; stderr: string } {
+async function detect(session: string, opts: { runDir?: string; logFormat?: 'json' }): Promise<{ detection: WatcherDetection; stderr: string }> {
   const detections: WatcherDetection[] = [];
   const watcher = createWatcher({ session, mode: 'subscribe', rebuttal: 'send', onDetection: d => detections.push(d), ...opts });
-  const w = watcher as unknown as { handleEvent(e: PlukEvent): void };
+  const w = watcher as unknown as { subscriber: unknown; handleEvent(e: PlukEvent): void };
+  // A real start(), because that is where the watcher gets pluk's
+  // hasControlSocket. It only resolves after stop().
+  const started = watcher.start();
+  for (let i = 0; i < 100 && !w.subscriber; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.ok(w.subscriber, 'start() did not create the subscriber');
   const lines: string[] = [];
   const spies = [
     mock.method(console, 'error', (...args: unknown[]) => { lines.push(args.join(' ')); }),
@@ -80,13 +83,14 @@ function detect(session: string, opts: { runDir?: string; logFormat?: 'json' }):
   } finally {
     for (const spy of spies) spy.mock.restore();
   }
+  await started;
   assert.strictEqual(detections.length, 1);
   return { detection: detections[0], stderr: lines.join('\n') };
 }
 
 describe('rebuttal delivery for control-socket sessions', () => {
-  it('does not fall back to tmux and reports the delivery as failed', () => {
-    const { detection, stderr } = detect(SESSION, { runDir });
+  it('does not fall back to tmux and reports the delivery as failed', async () => {
+    const { detection, stderr } = await detect(SESSION, { runDir });
 
     assert.ok(detection.failedRebuttals?.includes('no work found'));
     assert.strictEqual(detection.sentRebuttals, undefined);
@@ -95,16 +99,16 @@ describe('rebuttal delivery for control-socket sessions', () => {
     assert.strictEqual(fs.readFileSync(runDirFile, 'utf-8'), runDir, 'pluk-send must use the watcher run dir');
   });
 
-  it('finds the socket through PLUK_RUN_DIR and logs a bounded reason', () => {
+  it('finds the socket through PLUK_RUN_DIR and logs a bounded reason', async () => {
     process.env['PLUK_RUN_DIR'] = runDir;
-    const { stderr } = detect(SESSION, { logFormat: 'json' });
+    const { stderr } = await detect(SESSION, { logFormat: 'json' });
 
     assert.match(stderr, /"reason":"control_socket"/);
     assert.strictEqual(fs.existsSync(tmuxArgsFile), false);
   });
 
-  it('still falls back to tmux for a session without a control socket', () => {
-    const { detection } = detect('tmux-session', { runDir });
+  it('still falls back to tmux for a session without a control socket', async () => {
+    const { detection } = await detect('tmux-session', { runDir });
 
     assert.ok(detection.sentRebuttals?.includes('no work found'));
     assert.match(fs.readFileSync(tmuxArgsFile, 'utf-8'), /=tmux-session:/);
