@@ -95,9 +95,9 @@ export function cmdAdd(positional: string[], flags: Record<string, string>): voi
       console.log(result.promotedUpdated ? '   Updated promoted excuse' : '   Promoted excuse unchanged');
     }
   } else if (result.isNew) {
-    console.log(`${ANSI_YELLOW}+${ANSI_RESET} Recorded new sighting (${result.count}/3 for auto-promotion)`);
+    console.log(`${ANSI_YELLOW}+${ANSI_RESET} Recorded new sighting (${result.count}/3 toward promotion)`);
   } else {
-    console.log(`${ANSI_YELLOW}↑${ANSI_RESET} Sighting count: ${result.count}/3 for auto-promotion`);
+    console.log(`${ANSI_YELLOW}↑${ANSI_RESET} Sighting count: ${result.count}/3 toward promotion`);
   }
 }
 
