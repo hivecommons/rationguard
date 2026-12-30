@@ -992,7 +992,9 @@ describe('corrupt store preservation', () => {
     writeMixedStore();
     const realWrite = fs.writeFileSync;
     (fs as { writeFileSync: typeof fs.writeFileSync }).writeFileSync = ((...args: Parameters<typeof fs.writeFileSync>) => {
-      if (String(args[0]).includes('.dropped-')) throw new Error('disk full');
+      if (String(args[0]).includes('.dropped-')) {
+        throw Object.assign(new Error(`ENOSPC: no space left on device, open '${path.join(base(), 'sightings.json')}'`), { code: 'ENOSPC' });
+      }
       return realWrite(...args);
     }) as typeof fs.writeFileSync;
     try {
@@ -1003,8 +1005,27 @@ describe('corrupt store preservation', () => {
     assert.strictEqual(JSON.parse(fs.readFileSync(path.join(base(), 'sightings.json'), 'utf-8')).sightings.length, 2);
     const failed = events('store_preserve_failed');
     assert.strictEqual(failed.length, 1);
-    assert.strictEqual(failed[0].reason, 'disk full');
+    // Bounded reason: the errno code only, never the message text or the
+    // paths it embeds (#641).
+    assert.strictEqual(failed[0].reason, 'ENOSPC');
     assert.deepStrictEqual(droppedSiblings('sightings.json'), []);
+  });
+
+  it('reports the bounded reason "error" when the copy fails without an errno code', () => {
+    writeMixedStore();
+    const realWrite = fs.writeFileSync;
+    (fs as { writeFileSync: typeof fs.writeFileSync }).writeFileSync = ((...args: Parameters<typeof fs.writeFileSync>) => {
+      if (String(args[0]).includes('.dropped-')) throw new Error('disk full');
+      return realWrite(...args);
+    }) as typeof fs.writeFileSync;
+    try {
+      recordSighting('fresh excuse', undefined, undefined, dir);
+    } finally {
+      (fs as { writeFileSync: typeof fs.writeFileSync }).writeFileSync = realWrite;
+    }
+    const failed = events('store_preserve_failed');
+    assert.strictEqual(failed.length, 1);
+    assert.strictEqual(failed[0].reason, 'error');
   });
 
   it('forgets a read-only load once the store is replaced with unparsable content', () => {
@@ -1164,7 +1185,8 @@ describe('corrupt store preservation', () => {
     assert.deepStrictEqual(Object.keys(failed).sort(), ['corruptPath', 'event', 'filePath', 'level', 'rationguard_event', 'reason', 'timestamp']);
     assert.strictEqual(failed.event, 'store_preserve_failed');
     assert.strictEqual(failed.filePath, path.join(base(), 'sightings.json'));
-    assert.ok(failed.reason.includes('EACCES'));
+    // Bounded reason: the errno code only, never the message text (#641).
+    assert.strictEqual(failed.reason, 'EACCES');
     assert.ok(!Number.isNaN(Date.parse(failed.timestamp)));
     assert.strictEqual(fs.readFileSync(path.join(base(), 'sightings.json'), 'utf-8'), 'garbage');
   });

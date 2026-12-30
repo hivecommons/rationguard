@@ -126,12 +126,16 @@ function preserveDroppedOriginal(filePath: string): void {
     fs.writeFileSync(corruptPath, raw, { mode: 0o600, flag: 'wx' });
     logEvent('store_preserved', 'warn', { filePath, corruptPath });
   } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
+    // Bounded reason: the errno code only, never text or paths (the logEvent
+    // contract, diagnostics.ts). The verbatim message stays in the TTY-only
+    // human line below.
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    const reason = typeof code === 'string' ? code : 'error';
     logEvent(
       'store_preserve_failed',
       'warn',
       { filePath, corruptPath, reason },
-      `rationguard: ${filePath} had entries dropped and the original could not be copied to ${corruptPath}: ${reason}`,
+      `rationguard: ${filePath} had entries dropped and the original could not be copied to ${corruptPath}: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 }
@@ -156,13 +160,16 @@ function preserveCorruptFile(filePath: string): void {
     logEvent('store_preserved', 'warn', { filePath, corruptPath });
   } catch (err) {
     // Best effort; fall through to an empty store, but say so: the next write
-    // will replace the unreadable file.
-    const reason = err instanceof Error ? err.message : String(err);
+    // will replace the unreadable file. Bounded reason: the errno code only,
+    // never text or paths (the logEvent contract, diagnostics.ts); the
+    // verbatim message stays in the TTY-only human line below.
+    const code = (err as NodeJS.ErrnoException | null)?.code;
+    const reason = typeof code === 'string' ? code : 'error';
     logEvent(
       'store_preserve_failed',
       'warn',
       { filePath, corruptPath, reason },
-      `rationguard: ${filePath} was not valid JSON and could not be moved aside to ${corruptPath}: ${reason}`,
+      `rationguard: ${filePath} was not valid JSON and could not be moved aside to ${corruptPath}: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 }

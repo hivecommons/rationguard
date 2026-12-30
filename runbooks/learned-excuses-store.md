@@ -111,10 +111,13 @@ empty state, which makes the loss permanent unless a copy was kept.
    write that removed them; it is created once per load, with the same
    `store_preserved` event. If the store directory is not writable the
    rename fails and stderr instead emits
-   `{"rationguard_event":1,"event":"store_preserve_failed","level":"warn","filePath":...,"corruptPath":...,"reason":...}`
-   (`grep store_preserve_failed` in logs; when stderr is a TTY the same
+   `{"rationguard_event":1,"event":"store_preserve_failed","level":"warn","filePath":...,"corruptPath":...,"reason":"<errno>"}`
+   (`grep store_preserve_failed` in logs; `reason` is the errno code only —
+   `EACCES`, `ENOSPC`, …, or `error` when the failure carries no code — so it
+   stays safe to aggregate on; when stderr is a TTY the same
    failure prints as a prose `... could not be moved aside to <path>: <error>`
-   line); the unparsable file is left in place, so copy it elsewhere before
+   line with the verbatim message); the unparsable file is left in place, so
+   copy it elsewhere before
    the next write replaces it, then fix permissions (step 5).
    A failed `.dropped-` copy emits the same `store_preserve_failed` event
    (TTY prose: `... had entries dropped and the original could not be copied
