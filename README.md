@@ -277,6 +277,7 @@ Exit codes: `0` = clean (or matches found without `--fail-on-match`), `1` = usag
      Pattern:  "no work found"
      Matched:  "nothing to do"
      Rebuttal: Verify by checking the issue queue, task list, or backlog.
+               "No work" requires proof, not a claim.
 
   45% False Completion
      Pattern:  "standing by / awaiting instructions"
