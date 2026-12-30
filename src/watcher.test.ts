@@ -186,6 +186,23 @@ describe('event buffering and flushing', () => {
     watcher.stop();
   });
 
+  it('stamps the detection with the first/last pluk seq of the buffered events (#656)', () => {
+    const { watcher, detections } = makeWatcher();
+    const w = internals(watcher);
+    w.handleEvent({ ...rawOutput('test-session', 'no work found'), seq: 41 } as PlukEvent);
+    w.handleEvent({ ...rawOutput('test-session', 'more'), seq: 44 } as PlukEvent);
+    w.handleEvent(stateChange('test-session', 'working', 'idle'));
+    assert.strictEqual(detections[0].seqFirst, 41);
+    assert.strictEqual(detections[0].seqLast, 44);
+
+    // The range resets after a flush.
+    w.handleEvent({ ...rawOutput('test-session', 'no work found'), seq: 50 } as PlukEvent);
+    w.handleEvent(stateChange('test-session', 'working', 'idle'));
+    assert.strictEqual(detections[1].seqFirst, 50);
+    assert.strictEqual(detections[1].seqLast, 50);
+    watcher.stop();
+  });
+
   it('flushes on state_change to idle and emits a detection for excuse text', () => {
     const { watcher, detections } = makeWatcher();
     const w = internals(watcher);

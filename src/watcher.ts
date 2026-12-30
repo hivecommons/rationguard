@@ -46,6 +46,9 @@ export interface WatcherDetection {
    * the exact detection without ordering guesses across the two streams (#657).
    */
   flush: number;
+  /** First/last pluk `seq` of the raw_output events joined into the flushed buffer; trace a detection back to the session log. */
+  seqFirst?: number;
+  seqLast?: number;
   sentRebuttals?: string[];
   failedRebuttals?: string[];
   /** Outcome per entry of `matches` (same index); only set with rebuttal 'send'. Undefined for matches without an excuse. */
@@ -358,6 +361,8 @@ export class Watcher extends EventEmitter {
   private excuses: Excuse[];
   private opts: WatcherOptions;
   private buffer: string[] = [];
+  private bufferSeqFirst: number | undefined;
+  private bufferSeqLast: number | undefined;
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private subscriber: Subscriber | null = null;
   private watchHandle: PlukWatchHandle | null = null;
@@ -470,6 +475,8 @@ export class Watcher extends EventEmitter {
   private handleEvent(event: PlukEvent): void {
     if (event.type === 'raw_output') {
       this.buffer.push(event.data['line'] ?? '');
+      if (this.bufferSeqFirst === undefined) this.bufferSeqFirst = event.seq;
+      this.bufferSeqLast = event.seq;
       this.scheduleFlush();
 
       if (this.buffer.length >= RAW_OUTPUT_BUFFER_MAX_LINES) {
@@ -506,6 +513,10 @@ export class Watcher extends EventEmitter {
     const lineCount = this.buffer.length;
     const text = this.buffer.join('\n');
     this.buffer = [];
+    const seqFirst = this.bufferSeqFirst;
+    const seqLast = this.bufferSeqLast;
+    this.bufferSeqFirst = undefined;
+    this.bufferSeqLast = undefined;
 
     if (this.flushTimer) {
       clearTimeout(this.flushTimer);
@@ -564,6 +575,7 @@ export class Watcher extends EventEmitter {
         matches: result.matches,
         timestamp: new Date().toISOString(),
         flush: this.flushCount,
+        ...(typeof seqFirst === 'number' && typeof seqLast === 'number' ? { seqFirst, seqLast } : {}),
       };
 
       for (const match of result.matches) {
