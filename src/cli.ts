@@ -695,6 +695,7 @@ async function cmdWatch(positional: string[], flags: Record<string, string>): Pr
         console.log(stringifyForTerminal({
           timestamp: detection.timestamp,
           session,
+          ...(detection.seqFirst !== undefined && detection.seqLast !== undefined ? { seqFirst: detection.seqFirst, seqLast: detection.seqLast } : {}),
           matches: detection.matches.map((m, i) => ({
             pattern: m.excuse?.pattern,
             category: m.excuse?.category,
