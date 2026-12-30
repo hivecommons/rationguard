@@ -46,11 +46,13 @@ The gate measures every compiled module under `dist/`, loaded or not:
 a module no test executes fails the gate instead of silently vanishing from
 the report.
 
-`dist/cli.js` is never imported in-process — `src/cli.test.ts` runs the CLI as
+`dist/cli.js` is never imported in-process — the CLI suites (`src/cli.test.ts`,
+`src/cli_watch.test.ts`, `src/cli_attach.test.ts`) run the CLI as
 subprocesses — yet its execution counts. Node's test runner collects coverage
 through the `NODE_V8_COVERAGE` directory it sets in every test-file process,
-and the spawn helpers pass `...process.env` on to the CLI, so each subprocess
-writes V8 coverage into the same directory the runner aggregates. Keep that
+and the spawn helpers in `src/cli_support.test.ts` pass `...process.env` on to
+the CLI, so each subprocess writes V8 coverage into the same directory the
+runner aggregates. Keep that
 env inheritance when adding spawn helpers: building a minimal env for the
 child drops the CLI's coverage (the 0% fallback above then fails the gate
 loudly, which is the point).
