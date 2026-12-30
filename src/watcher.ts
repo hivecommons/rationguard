@@ -20,6 +20,19 @@ const POST_REBUTTAL_QUIET_MS = 60_000;
 // watcher: no detections, no diagnostics lines and no delivery event.
 const DELIVERY_TIMEOUT_MS = 10_000;
 
+/**
+ * Per-match outcome of the send loop, using the same vocabulary as the
+ * `WatcherStats` suppression counters.
+ */
+export type RebuttalDelivery =
+  | 'sent'
+  | 'failed'
+  | 'project-local'
+  | 'low-confidence'
+  | 'cooldown'
+  | 'duplicate'
+  | 'empty-rebuttal';
+
 export interface WatcherDetection {
   event: PlukEvent;
   result: CheckResult;
@@ -27,6 +40,8 @@ export interface WatcherDetection {
   timestamp: string;
   sentRebuttals?: string[];
   failedRebuttals?: string[];
+  /** Outcome per entry of `matches` (same index); only set with rebuttal 'send'. Undefined for matches without an excuse. */
+  deliveries?: (RebuttalDelivery | undefined)[];
 }
 
 export interface WatcherOptions {
@@ -538,18 +553,24 @@ export class Watcher extends EventEmitter {
         const sent: string[] = [];
         const failed: string[] = [];
         const sentTexts = new Set<string>();
+        const deliveries: (RebuttalDelivery | undefined)[] = [];
+        detection.deliveries = deliveries;
         for (const match of result.matches) {
+          const slot = deliveries.length;
+          deliveries.push(undefined);
           if (!match.excuse) continue;
           if (match.excuse.source === 'project') {
             this.log(`skipping rebuttal for "${this.safe(match.excuse.pattern)}" (project-local excuse — untrusted working directory, detection only)`);
             this.stats_.rebuttalSuppressed++;
             this.stats_.rebuttalSuppressedProjectLocal++;
+            deliveries[slot] = 'project-local';
             continue;
           }
           if (match.confidence < REBUTTAL_SEND_CONFIDENCE_THRESHOLD) {
             this.log(`skipping rebuttal for "${this.safe(match.excuse.pattern)}" (low confidence ${Math.round(match.confidence * 100)}%, detection only)`);
             this.stats_.rebuttalSuppressed++;
             this.stats_.rebuttalSuppressedLowConfidence++;
+            deliveries[slot] = 'low-confidence';
             continue;
           }
           const key = match.excuse.pattern;
@@ -558,6 +579,7 @@ export class Watcher extends EventEmitter {
             this.log(`skipping rebuttal for "${this.safe(key)}" (cooldown, ${Math.round((REBUTTAL_COOLDOWN_MS - (now - lastSent)) / 1000)}s remaining)`);
             this.stats_.rebuttalSuppressed++;
             this.stats_.rebuttalSuppressedCooldown++;
+            deliveries[slot] = 'cooldown';
             continue;
           }
           if (sentTexts.has(match.excuse.rebuttal)) {
@@ -565,6 +587,7 @@ export class Watcher extends EventEmitter {
             this.rebuttalCooldowns.set(key, now);
             this.stats_.rebuttalSuppressed++;
             this.stats_.rebuttalSuppressedDuplicate++;
+            deliveries[slot] = 'duplicate';
             continue;
           }
           this.log(`sending rebuttal to ${this.opts.session}: "${this.safe(match.excuse.rebuttal.slice(0, 80))}..."`);
@@ -578,6 +601,7 @@ export class Watcher extends EventEmitter {
             this.log(`no rebuttal to send for "${this.safe(key)}" (rebuttal is empty after sanitizing — nothing to deliver)`);
             this.stats_.rebuttalSuppressed++;
             this.stats_.rebuttalSuppressedEmptyRebuttal++;
+            deliveries[slot] = 'empty-rebuttal';
             continue;
           }
           // Cooldown is consumed by an attempted delivery (sent or failed),
@@ -586,10 +610,12 @@ export class Watcher extends EventEmitter {
           this.log(`rebuttal ${outcome === 'sent' ? 'DELIVERED' : 'FAILED'}`);
           if (outcome === 'sent') {
             this.stats_.rebuttalSent++;
+            deliveries[slot] = 'sent';
             sent.push(key);
             sentTexts.add(match.excuse.rebuttal);
           } else {
             this.stats_.rebuttalFailed++;
+            deliveries[slot] = 'failed';
             failed.push(key);
           }
         }

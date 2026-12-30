@@ -1751,6 +1751,8 @@ describe('bounded stats (#diagnostics)', () => {
     process.env['RATIONGUARD_PLUK_SEND_BIN'] = fakePlukSend;
     const { watcher } = makeWatcher({ rebuttal: 'send' });
     const w = internals(watcher);
+    const deliveries: unknown[] = [];
+    watcher.on('detection', (d: { deliveries?: unknown[] }) => deliveries.push(d.deliveries));
 
     // Sent.
     w.handleEvent(rawOutput('test-session', 'no work found'));
@@ -1760,6 +1762,8 @@ describe('bounded stats (#diagnostics)', () => {
     w.handleEvent(rawOutput('test-session', 'no work found'));
     w.handleEvent(stateChange('test-session', 'working', 'idle'));
     watcher.stop();
+
+    assert.deepStrictEqual(deliveries, [['sent'], ['cooldown']]);
 
     const s = watcher.stats();
     assert.strictEqual(s.rebuttalSent, 1);
