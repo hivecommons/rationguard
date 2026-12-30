@@ -377,8 +377,9 @@ describe('check', () => {
 
   it('never records sightings for project-local excuse matches, even at full confidence', () => {
     // Project excuses are attacker-controlled (a cloned repo writes them);
-    // recordSighting auto-promotes into the trusted HOME store, so matches
-    // on source=project must never feed it.
+    // recordSighting counts a pattern toward the promotion that only an
+    // explicit `rationguard add` performs, so matches on source=project
+    // must never feed it.
     const dir = path.join(projectDir, '.rationguard');
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(
