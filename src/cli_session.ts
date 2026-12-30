@@ -2,18 +2,13 @@ import { REBUTTAL_SEND_CONFIDENCE_THRESHOLD } from './learner.js';
 import { CATEGORY_LABELS } from './types.js';
 import { Watcher, isValidSessionName, watchFailureReason } from './watcher.js';
 import type { WatcherDetection } from './watcher.js';
-import { discoverSessions, attach } from '@hivecommons/pluk';
-// Deep import on purpose: the transitional spliced-flag reap below must split
-// a multi-word --rationguard-bin exactly the way pluk's attach() splits it
-// when it spawns the watcher, or the pattern here and the command line there
-// drift apart. resolveRationguardBin is deep-imported for the same reason:
-// cmdAttach pre-runs pluk's own bin resolution so a bin whose first word does
-// not resolve fails attach before the reap kills the session's running
-// watcher, and reusing the one implementation means the pre-check cannot
-// drift from the check that gates the spawn. pluk re-exports neither from its
-// index, so this is the only way to share the implementations instead of
-// maintaining lookalikes that can diverge.
-import { splitShellWords, resolveRationguardBin } from '@hivecommons/pluk/dist/attach.js';
+// splitShellWords, resolveRationguardBin and escapeRegex are pluk's own: the
+// transitional spliced-flag reap below must split and escape a multi-word
+// --rationguard-bin exactly the way pluk's attach() does when it spawns and
+// reaps the watcher, and cmdAttach pre-runs pluk's own bin resolution so a bin
+// whose first word does not resolve fails attach before the reap kills the
+// session's running watcher.
+import { discoverSessions, attach, splitShellWords, resolveRationguardBin, escapeRegex } from '@hivecommons/pluk';
 import { displayWidth, padEndDisplay, sanitizeForTerminal, stringifyForTerminal } from './sanitize.js';
 import { logEvent, startDiagnostics } from './diagnostics.js';
 import fs from 'node:fs';
@@ -39,13 +34,6 @@ export function shellQuote(value: string): string {
 // pluk takes the rationguard command as a shell-word string.
 export function selfCommand(): string {
   return `${shellQuote(process.execPath)} ${shellQuote(process.argv[1] ?? '')}`;
-}
-
-// Escape one literal word for a pgrep -f ERE — the same character set pluk's
-// rationguardWatcherPattern escapes, so a pattern built here matches exactly
-// what one built there would.
-export function escapePgrepWord(word: string): string {
-  return word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
 // Kill the pre-0.17 spliced-flag watcher a previous attach left running for
@@ -74,8 +62,8 @@ export function escapePgrepWord(word: string): string {
 // with those words verbatim, so the bare-name pattern still matches such a
 // watcher in any run dir — a residual accepted for a transitional reap.
 //
-// Delete this reap (and the splitShellWords import above) one release after
-// the one shipping it: no spliced-form watcher can still be running then.
+// Delete this reap (and the splitShellWords and escapeRegex imports above) one
+// release after the one shipping it: no spliced-form watcher can still be running then.
 export function reapSplicedFlagWatchers(session: string, bin: string): void {
   const escapedSession = session.replace(/\./g, '\\.');
   // Spliced watcher flags sit between the bin words and `watch`
@@ -84,7 +72,7 @@ export function reapSplicedFlagWatchers(session: string, bin: string): void {
   // flag-after-session form pluk reaps itself (a bin that itself carries one
   // of the two ahead of `watch` is the residual noted above).
   const flagWords = '( --(diagnostics|log-format)(=[^ ]+)?)+';
-  const binWords = splitShellWords(bin).map(escapePgrepWord).join(' ');
+  const binWords = splitShellWords(bin).map(escapeRegex).join(' ');
   // The bare `rationguard` form covers a PATH-spawned watcher an earlier
   // attach left with flags spliced before `watch`.
   const patterns = new Set([

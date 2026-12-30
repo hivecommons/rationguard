@@ -1,4 +1,4 @@
-import { getPatterns, loadPatterns, listAvailableCLIs, bundledPatternsDir, BUILTIN_PATTERNS } from '@hivecommons/pluk';
+import { getPatterns, loadPatterns, listAvailableCLIs, bundledPatternsDir, BUILTIN_PATTERNS, hasAnyPattern } from '@hivecommons/pluk';
 import { sanitizeForTerminal } from './sanitize.js';
 import { isValidDiagnosticsSeconds, MIN_DIAGNOSTICS_INTERVAL_MS, MAX_TIMER_DELAY_MS } from './diagnostics.js';
 import fs from 'node:fs';
@@ -165,9 +165,9 @@ export function requireWatchPatterns(cli: string, patternsDir: string | undefine
   } else {
     set = getPatterns(cli);
   }
-  // Mirrors pluk's unexported hasAnyPattern (src/patterns.ts); parsePatternsContent
-  // never throws, so an all-null set is the only signal that nothing was parsed.
-  for (const v of Object.values(set)) if (v instanceof RegExp) return;
+  // pluk's pattern parser never throws, so an all-null set is the only signal
+  // that nothing was parsed.
+  if (hasAnyPattern(set)) return;
   if (patternsDir !== undefined) {
     console.error(`${ANSI_RED}Error:${ANSI_RESET} --patterns-dir "${sanitizeForTerminal(patternsDir)}" ${sanitizeForTerminal(cli)}.patterns defines no patterns.`);
     process.exit(1);
