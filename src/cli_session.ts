@@ -312,6 +312,7 @@ export async function cmdWatch(positional: string[], flags: Record<string, strin
           session,
           // Join key for the rebuttal_delivery stderr events of this flush (#657).
           flush: detection.flush,
+          ...(detection.seqFirst !== undefined && detection.seqLast !== undefined ? { seqFirst: detection.seqFirst, seqLast: detection.seqLast } : {}),
           matches: detection.matches.map((m, i) => ({
             pattern: m.excuse?.pattern,
             category: m.excuse?.category,
