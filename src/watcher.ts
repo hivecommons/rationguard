@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { check } from './checker.js';
 import { recordSightingIfEligible, REBUTTAL_SEND_CONFIDENCE_THRESHOLD } from './learner.js';
@@ -83,6 +83,9 @@ function exactTarget(session: string): string {
   return `=${session}:`;
 }
 
+// Emit the PATH-fallback diagnostic once per process, not per delivery.
+let warnedPathFallback = false;
+
 /**
  * Resolve the pluk-send binary that matches the @hivecommons/pluk version
  * this package actually depends on, instead of trusting whatever `pluk-send`
@@ -96,15 +99,30 @@ function exactTarget(session: string): string {
 export function resolvePlukSendBin(): string {
   const override = process.env['RATIONGUARD_PLUK_SEND_BIN'];
   if (override) return override;
+  let reason = 'pluk_unresolvable';
   try {
     const require = createRequire(import.meta.url);
     const pkgJsonPath = require.resolve('@hivecommons/pluk/package.json');
+    // Prefer the bin pluk's own manifest declares: it lives inside the package
+    // directory, so it is correct in hoisted, nested and pnpm layouts alike.
+    reason = 'no_bin_found';
+    const manifest = JSON.parse(readFileSync(pkgJsonPath, 'utf8')) as { bin?: unknown };
+    const bin = manifest.bin;
+    const rel = typeof bin === 'object' && bin !== null ? (bin as Record<string, unknown>)['pluk-send'] : undefined;
+    if (typeof rel === 'string' && rel) {
+      const manifestBin = join(dirname(pkgJsonPath), rel);
+      if (existsSync(manifestBin)) return manifestBin;
+    }
     const nodeModulesDir = dirname(dirname(dirname(pkgJsonPath)));
     const binPath = join(nodeModulesDir, '.bin', 'pluk-send');
     if (existsSync(binPath)) return binPath;
   } catch {
     // @hivecommons/pluk isn't resolvable from here (e.g. an unusual install
     // layout) — fall back to whatever pluk-send is first on PATH.
+  }
+  if (!warnedPathFallback) {
+    warnedPathFallback = true;
+    logEvent('pluk_send_path_fallback', 'warn', { reason });
   }
   return 'pluk-send';
 }

@@ -401,10 +401,7 @@ describe('resolvePlukSendBin', () => {
   it("resolves the pluk-send bin pinned by this package's @hivecommons/pluk dependency", () => {
     delete process.env['RATIONGUARD_PLUK_SEND_BIN'];
     const resolved = resolvePlukSendBin();
-    assert.ok(
-      resolved.endsWith(path.join('.bin', 'pluk-send')),
-      `expected the local node_modules/.bin path, not a bare PATH lookup, got: ${resolved}`,
-    );
+    assert.ok(path.isAbsolute(resolved), `expected the local pluk bin path, not a bare PATH lookup, got: ${resolved}`);
     assert.ok(fs.existsSync(resolved), `expected ${resolved} to exist`);
   });
 
@@ -412,7 +409,7 @@ describe('resolvePlukSendBin', () => {
   // node_modules, which cannot be changed in-process: copy the compiled
   // module (and its relative imports) into a sandbox with a controlled
   // node_modules layout and resolve from there.
-  function resolveFromLayout(layout: 'no-pluk' | 'pluk-without-bin'): string {
+  function resolveFromLayout(layout: 'no-pluk' | 'pluk-without-bin' | 'pluk-manifest-bin' | 'pluk-manifest-bin-missing'): { stdout: string; stderr: string; root: string } {
     const distDir = path.dirname(fileURLToPath(import.meta.url));
     const root = fs.mkdtempSync(path.join(os.tmpdir(), `rationguard-resolve-${layout}-`));
     try {
@@ -426,23 +423,47 @@ describe('resolvePlukSendBin', () => {
         fs.mkdirSync(pkgDir, { recursive: true });
         fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: '@hivecommons/pluk', version: '0.0.0' }));
       }
+      if (layout === 'pluk-manifest-bin' || layout === 'pluk-manifest-bin-missing') {
+        // pnpm-style: pluk lives deep under .pnpm, with no .bin three levels up.
+        const pkgDir = path.join(root, 'node_modules', '.pnpm', '@hivecommons+pluk@0.0.0', 'node_modules', '@hivecommons', 'pluk');
+        fs.mkdirSync(path.join(pkgDir, 'dist'), { recursive: true });
+        fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: '@hivecommons/pluk', version: '0.0.0', bin: { 'pluk-send': 'dist/cli.js' } }));
+        if (layout === 'pluk-manifest-bin') fs.writeFileSync(path.join(pkgDir, 'dist', 'cli.js'), '');
+        const link = path.join(root, 'node_modules', '@hivecommons');
+        fs.mkdirSync(link, { recursive: true });
+        fs.symlinkSync(pkgDir, path.join(link, 'pluk'), 'dir');
+      }
       const script = "import('./dist/watcher.js').then(m => process.stdout.write(m.resolvePlukSendBin()))";
       const env: NodeJS.ProcessEnv = { ...process.env, NODE_PATH: '' };
       delete env['RATIONGUARD_PLUK_SEND_BIN'];
       const res = spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd: root, env, encoding: 'utf8' });
       assert.strictEqual(res.status, 0, `child failed: ${res.stderr}`);
-      return res.stdout;
+      return { stdout: res.stdout, stderr: res.stderr, root };
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
   }
 
   it('falls back to a bare pluk-send when @hivecommons/pluk is not resolvable', () => {
-    assert.strictEqual(resolveFromLayout('no-pluk'), 'pluk-send');
+    const r = resolveFromLayout('no-pluk');
+    assert.strictEqual(r.stdout, 'pluk-send');
+    assert.match(r.stderr, /"event":"pluk_send_path_fallback".*"reason":"pluk_unresolvable"/);
+  });
+
+  it("resolves pluk-send from the package manifest's bin field when no .bin shim sits three levels up (pnpm layout)", () => {
+    const r = resolveFromLayout('pluk-manifest-bin');
+    assert.ok(r.stdout.endsWith(path.join('@hivecommons', 'pluk', 'dist', 'cli.js')), `got: ${r.stdout}`);
+    assert.strictEqual(r.stderr, '');
+  });
+
+  it('falls back to PATH, with a diagnostic, when the manifest bin target does not exist', () => {
+    const r = resolveFromLayout('pluk-manifest-bin-missing');
+    assert.strictEqual(r.stdout, 'pluk-send');
+    assert.match(r.stderr, /"reason":"no_bin_found"/);
   });
 
   it('falls back to a bare pluk-send when the resolved pluk has no .bin/pluk-send shim', () => {
-    assert.strictEqual(resolveFromLayout('pluk-without-bin'), 'pluk-send');
+    assert.strictEqual(resolveFromLayout('pluk-without-bin').stdout, 'pluk-send');
   });
 });
 
