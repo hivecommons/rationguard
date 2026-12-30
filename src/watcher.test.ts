@@ -94,6 +94,7 @@ const SUPPRESSED_BREAKDOWN = [
   'rebuttalSuppressedDuplicate',
   'rebuttalSuppressedLowConfidence',
   'rebuttalSuppressedProjectLocal',
+  'rebuttalSuppressedEmptyRebuttal',
 ] as const;
 
 /** Asserts the total and that exactly one skip-path counter carries it (#556). */
@@ -578,6 +579,65 @@ describe('rebuttal sending', () => {
     assert.strictEqual(detections.length, 2);
     assert.strictEqual(detections[1].sentRebuttals, undefined);
     assert.strictEqual(fs.existsSync(argsFile), false, 'the deduplicated excuse must be on cooldown');
+  });
+
+  it('counts a rebuttal that sanitizes to nothing as a skip, not a failed delivery (#622)', () => {
+    process.env['PATH'] = `${binDir}:${savedPath}`;
+    process.env['RATIONGUARD_PLUK_SEND_BIN'] = fakePlukSend;
+    // Control characters are not whitespace, so the entry passes the
+    // load-time emptiness check, but sanitizeRebuttal strips them and leaves
+    // nothing to deliver — the nothing-to-send path a store entry can still
+    // reach after the load-time rejection of whitespace-only rebuttals.
+    writeUserExcuses([
+      { pattern: 'zorble blank rebuttal here', rebuttal: '\x01\x02', category: 'deferral', keywords: ['zorble', 'blank', 'rebuttal'] },
+    ]);
+    const { watcher, detections } = makeWatcher({ rebuttal: 'send' });
+    const w = internals(watcher);
+    w.handleEvent(rawOutput('test-session', 'the zorble has a blank rebuttal again'));
+    w.handleEvent(stateChange('test-session', 'working', 'idle'));
+    watcher.stop();
+
+    assert.strictEqual(detections.length, 1);
+    assert.strictEqual(detections[0].failedRebuttals, undefined);
+    assert.strictEqual(watcher.stats().rebuttalFailed, 0);
+    assert.strictEqual(watcher.stats().rebuttalSent, 0);
+    assertSuppressedOnly(watcher, 'rebuttalSuppressedEmptyRebuttal', 1);
+    assert.strictEqual(fs.existsSync(argsFile), false, 'pluk-send must not be invoked when there is nothing to send');
+
+    // The skip does not consume the per-pattern cooldown: the same pattern
+    // matches again and is skipped for the same reason, not for cooldown.
+    w.handleEvent(rawOutput('test-session', 'the zorble still has a blank rebuttal'));
+    w.handleEvent(stateChange('test-session', 'working', 'idle'));
+    watcher.stop();
+    assert.strictEqual(detections.length, 2);
+    assertSuppressedOnly(watcher, 'rebuttalSuppressedEmptyRebuttal', 2);
+    assert.strictEqual(fs.existsSync(argsFile), false);
+  });
+
+  it('emits no rebuttal_delivery event for a rebuttal with nothing to send (#622)', () => {
+    process.env['PATH'] = `${binDir}:${savedPath}`;
+    process.env['RATIONGUARD_PLUK_SEND_BIN'] = fakePlukSend;
+    writeUserExcuses([
+      { pattern: 'zorble blank rebuttal here', rebuttal: '\x01\x02', category: 'deferral', keywords: ['zorble', 'blank', 'rebuttal'] },
+    ]);
+    const logs: string[] = [];
+    const savedError = console.error;
+    console.error = (...args: unknown[]) => { logs.push(args.join(' ')); };
+    let watcher: Watcher;
+    try {
+      ({ watcher } = makeWatcher({ rebuttal: 'send', logFormat: 'json' }));
+      const w = internals(watcher);
+      w.handleEvent(rawOutput('test-session', 'the zorble has a blank rebuttal again'));
+      w.handleEvent(stateChange('test-session', 'working', 'idle'));
+      watcher.stop();
+      // No delivery was attempted, so the event stream must not report one:
+      // a failed line here would disagree with rebuttalFailed staying 0.
+      assert.ok(!logs.some(l => l.includes('rebuttal_delivery')), `unexpected delivery event: ${logs.join(' | ')}`);
+      assert.strictEqual(watcher.stats().rebuttalFailed, 0);
+      assertSuppressedOnly(watcher, 'rebuttalSuppressedEmptyRebuttal', 1);
+    } finally {
+      console.error = savedError;
+    }
   });
 
   it('collapses runs of plain whitespace in a rebuttal to one space', () => {

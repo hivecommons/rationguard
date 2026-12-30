@@ -161,9 +161,18 @@ function logDeliveryJson(session: string, delivery: 'pluk' | 'tmux' | 'failed', 
   logEvent('rebuttal_delivery', delivery === 'failed' ? 'warn' : 'info', reason ? { session, delivery, reason } : { session, delivery });
 }
 
-function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, json = false, quiet = false, runDir?: string): boolean {
+/**
+ * Outcome of a rebuttal delivery: `sent` (delivered through pluk-send or the
+ * tmux fallback), `failed` (a delivery was attempted and lost — always paired
+ * with a `rebuttal_delivery` failed event and a `rebuttalFailed` count), or
+ * `skipped` (the rebuttal sanitizes to nothing, so no delivery is attempted
+ * and nothing can be lost, #622).
+ */
+type RebuttalOutcome = 'sent' | 'failed' | 'skipped';
+
+function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, json = false, quiet = false, runDir?: string): RebuttalOutcome {
   const rebuttal = sanitizeRebuttal(rebuttalRaw);
-  if (!rebuttal) return false;
+  if (!rebuttal) return 'skipped';
 
   // RATIONGUARD_DELIVERY_TIMEOUT_MS is an internal test hook.
   const timeout = Number(process.env['RATIONGUARD_DELIVERY_TIMEOUT_MS']) || DELIVERY_TIMEOUT_MS;
@@ -182,7 +191,7 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
       console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: pluk-send succeeded`);
     }
     if (json) logDeliveryJson(session, 'pluk');
-    return true;
+    return 'sent';
   } catch (err) {
     // pluk-send may have typed the text before it stalled — whether it was
     // killed by the outer limit above or gave up on its own inner tmux limit
@@ -193,7 +202,7 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
       } else {
         console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: FAILED, pluk-send timed out (no return within ${timeout}ms or pluk's own tmux limit); not retrying through tmux`);
       }
-      return false;
+      return 'failed';
     }
     const errMsg = err instanceof Error ? err.message : String(err);
     if (verbose) {
@@ -207,7 +216,7 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
       } else {
         console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: FAILED, pluk-send failed for a control-socket session; not falling back to tmux`);
       }
-      return false;
+      return 'failed';
     }
     if (!json && (verbose || !quiet)) {
       console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: pluk-send failed, falling back to tmux send-keys`);
@@ -221,7 +230,7 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
         console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: tmux send-keys succeeded`);
       }
       if (json) logDeliveryJson(session, 'tmux');
-      return true;
+      return 'sent';
     } catch (err2) {
       const errMsg2 = err2 instanceof Error ? err2.message : String(err2);
       if (json) {
@@ -229,7 +238,7 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
       } else {
         console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: FAILED both methods: ${sanitizeForTerminal(errMsg2).slice(0, 200)}`);
       }
-      return false;
+      return 'failed';
     }
   }
 }
@@ -249,12 +258,13 @@ export interface WatcherStats {
   rebuttalSent: number;
   rebuttalFailed: number;
   rebuttalSuppressed: number;
-  /** Breakdown of rebuttalSuppressed by skip path; the five always sum to it. */
+  /** Breakdown of rebuttalSuppressed by skip path; the six always sum to it. */
   rebuttalSuppressedQuietPeriod: number;
   rebuttalSuppressedCooldown: number;
   rebuttalSuppressedDuplicate: number;
   rebuttalSuppressedLowConfidence: number;
   rebuttalSuppressedProjectLocal: number;
+  rebuttalSuppressedEmptyRebuttal: number;
   bufferFlushedFull: number;
 }
 
@@ -271,6 +281,7 @@ export function emptyWatcherStats(): WatcherStats {
     rebuttalSuppressedDuplicate: 0,
     rebuttalSuppressedLowConfidence: 0,
     rebuttalSuppressedProjectLocal: 0,
+    rebuttalSuppressedEmptyRebuttal: 0,
     bufferFlushedFull: 0,
   };
 }
@@ -556,11 +567,24 @@ export class Watcher extends EventEmitter {
             this.stats_.rebuttalSuppressedDuplicate++;
             continue;
           }
-          this.rebuttalCooldowns.set(key, now);
           this.log(`sending rebuttal to ${this.opts.session}: "${this.safe(match.excuse.rebuttal.slice(0, 80))}..."`);
-          const ok = sendRebuttal(this.opts.session, match.excuse.rebuttal, this.verbose, this.opts.logFormat === 'json', this.opts.quiet, this.opts.runDir);
-          this.log(`rebuttal ${ok ? 'DELIVERED' : 'FAILED'}`);
-          if (ok) {
+          const outcome = sendRebuttal(this.opts.session, match.excuse.rebuttal, this.verbose, this.opts.logFormat === 'json', this.opts.quiet, this.opts.runDir);
+          if (outcome === 'skipped') {
+            // Nothing to send is a bounded skip, never a lost delivery: no
+            // attempt was made, so no rebuttal_delivery event either — the
+            // same rule the other suppression paths follow. The skip does not
+            // consume the per-pattern cooldown, so a later match with a fixed
+            // rebuttal sends immediately (#622).
+            this.log(`no rebuttal to send for "${this.safe(key)}" (rebuttal is empty after sanitizing — nothing to deliver)`);
+            this.stats_.rebuttalSuppressed++;
+            this.stats_.rebuttalSuppressedEmptyRebuttal++;
+            continue;
+          }
+          // Cooldown is consumed by an attempted delivery (sent or failed),
+          // never by a skip.
+          this.rebuttalCooldowns.set(key, now);
+          this.log(`rebuttal ${outcome === 'sent' ? 'DELIVERED' : 'FAILED'}`);
+          if (outcome === 'sent') {
             this.stats_.rebuttalSent++;
             sent.push(key);
             sentTexts.add(match.excuse.rebuttal);
