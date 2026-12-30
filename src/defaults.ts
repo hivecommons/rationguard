@@ -101,3 +101,27 @@ export const DEFAULT_EXCUSES: Excuse[] = [
     keywords: ['probably fine', 'should be ok', 'likely fine', 'seems fine', 'appears to be', 'i think it', 'should be fine', 'looks ok', 'looks good to me', 'seems correct', 'i believe it'],
   },
 ];
+
+// The raw-output flush interval lives here, not in watcher.ts, to keep the
+// watch mutation shard inside its nightly line budget (#681).
+const RAW_OUTPUT_FLUSH_MS = 2_000;
+// Floor for the RATIONGUARD_RAW_OUTPUT_FLUSH_MS test hook: low enough for
+// the subprocess tests, high enough that a typo cannot spam flushes.
+const RAW_OUTPUT_FLUSH_MIN_MS = 10;
+// Ceiling for the same hook. setTimeout turns a delay above 2^31-1 ms into
+// 1 ms, so an unbounded huge value would flush constantly.
+const RAW_OUTPUT_FLUSH_MAX_MS = 60_000;
+
+/**
+ * The raw-output flush interval. `RATIONGUARD_RAW_OUTPUT_FLUSH_MS` is an
+ * internal test hook, held between a floor and a ceiling; a value that is not
+ * a positive finite number keeps the default. `src/cli.test.ts` runs the CLI
+ * as real subprocesses, so mock timers cannot reach its flush waits, and without the hook each watch-mode test sits out
+ * the full 2s inactivity window in wall-clock time (#681). The default keeps
+ * production's 2s window and its beforeExit ordering (#579) unchanged.
+ */
+export function rawOutputFlushMs(): number {
+  const parsed = Number(process.env['RATIONGUARD_RAW_OUTPUT_FLUSH_MS']);
+  if (!Number.isFinite(parsed) || parsed <= 0) return RAW_OUTPUT_FLUSH_MS;
+  return Math.min(Math.max(parsed, RAW_OUTPUT_FLUSH_MIN_MS), RAW_OUTPUT_FLUSH_MAX_MS);
+}

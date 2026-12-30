@@ -7,18 +7,12 @@ import { check } from './checker.js';
 import { recordSightingIfEligible, rebuttalSendEligibility } from './learner.js';
 import { logEvent } from './diagnostics.js';
 import { getAllExcuses } from './excuses.js';
+import { rawOutputFlushMs } from './defaults.js';
 import { sanitizeForTerminal, stripTerminalEscapes } from './sanitize.js';
 import type { Excuse, CheckResult, MatchResult } from './types.js';
 import type { hasControlSocket, PlukEvent, PlukEventType, Subscriber, SubscriberStats as PlukSubscriberStats, WatchOptions, WatchHandle as PlukWatchHandle, WatchStats as PlukWatchStats } from '@hivecommons/pluk';
 
 const RAW_OUTPUT_BUFFER_MAX_LINES = 20;
-const RAW_OUTPUT_FLUSH_MS = 2_000;
-// Floor for the RATIONGUARD_RAW_OUTPUT_FLUSH_MS test hook: low enough for
-// the subprocess tests, high enough that a typo cannot spam flushes.
-const RAW_OUTPUT_FLUSH_MIN_MS = 10;
-// Ceiling for the same hook. setTimeout turns a delay above 2^31-1 ms into
-// 1 ms, so an unbounded huge value would flush constantly.
-const RAW_OUTPUT_FLUSH_MAX_MS = 60_000;
 const REBUTTAL_COOLDOWN_MS = 30_000;
 const POST_REBUTTAL_QUIET_MS = 60_000;
 // Delivery runs synchronously, so a sender that never returns would freeze the
@@ -375,20 +369,6 @@ export function watchFailureReason(err: unknown): WatchFailureReason {
   if (/^Timeout waiting for /.test(String(e?.message ?? ''))) return 'log_wait_timeout';
   if (/^E[A-Z0-9]+$/.test(String(e?.code ?? ''))) return 'io_error';
   return 'other';
-}
-
-/**
- * The raw-output flush interval. `RATIONGUARD_RAW_OUTPUT_FLUSH_MS` is an
- * internal test hook, held between a floor and a ceiling; a value that is not
- * a positive finite number keeps the default. `src/cli.test.ts` runs the CLI
- * as real subprocesses, so mock timers cannot reach its flush waits, and without the hook each watch-mode test sits out
- * the full 2s inactivity window in wall-clock time (#681). The default keeps
- * production's 2s window and its beforeExit ordering (#579) unchanged.
- */
-function rawOutputFlushMs(): number {
-  const parsed = Number(process.env['RATIONGUARD_RAW_OUTPUT_FLUSH_MS']);
-  if (!Number.isFinite(parsed) || parsed <= 0) return RAW_OUTPUT_FLUSH_MS;
-  return Math.min(Math.max(parsed, RAW_OUTPUT_FLUSH_MIN_MS), RAW_OUTPUT_FLUSH_MAX_MS);
 }
 
 export class Watcher extends EventEmitter {
