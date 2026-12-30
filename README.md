@@ -238,7 +238,8 @@ rationguard watch my-agent --rebuttal=send
 
 # JSON output for dashboards (with --rebuttal=send each match carries `delivery`:
 # sent | failed | suppressed | project-local | low-confidence, and the line carries
-# `sentRebuttals` / `failedRebuttals` when present)
+# `sentRebuttals` / `failedRebuttals` / `seqFirst` / `seqLast` when present; the last two
+# are the pluk event seq range of the buffered output behind the match)
 rationguard watch my-agent --json
 
 # Classify stdin through pluk's pattern matcher instead of tailing the JSONL log
