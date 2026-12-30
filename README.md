@@ -174,11 +174,14 @@ to override pluk's CLI pattern directory (applies only with `--mode=watch`;
 `--mode=subscribe`; `--cli` is accepted there without a warning). A pluk-send failure that falls
 back to tmux is always logged as one line; add `--log-format=json` to emit
 bounded JSON lines (`rationguard_event`, `event`, `level`, `session`,
-`delivery`, `timestamp`) on stderr instead; `level` is `info` for a delivered
-rebuttal and `warn` for a lost one, and a `failed` delivery also carries a
-`reason` (`tmux_not_found`, `session_not_found`, `tmux_error`, `timeout` or
-`control_socket`). A session with a pluk control socket never falls back to
-tmux. This needs 0.17.0: on 0.16.0 and earlier a tmux
+`delivery`, `flush`, `match`, `timestamp`) on stderr instead; `level` is
+`info` for a delivered rebuttal and `warn` for a lost one, and a `failed`
+delivery also carries a `reason` (`tmux_not_found`, `session_not_found`,
+`tmux_error`, `timeout` or `control_socket`). Every line carries `flush` (the
+watcher's flush counter) and `match` (that match's index within the
+detection's `matches` array), joining it to the `watch --json` detection
+record that carries the same `flush`. A session with a pluk control socket
+never falls back to tmux. This needs 0.17.0: on 0.16.0 and earlier a tmux
 session of the same name can receive the rebuttal plus Enter, see
 [the watch runbook](runbooks/watch-session-degraded.md#0160-and-earlier).
 If the watcher itself dies, a `watch_failed` line at `level` `warn` carries the
