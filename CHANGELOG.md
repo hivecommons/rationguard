@@ -10,6 +10,7 @@ All notable changes to this project are documented in this file.
 
 ### Fixed
 
+- `watch --rebuttal=send` no longer counts an excuse whose `rebuttal` sanitizes to nothing as a failed delivery: nothing is ever attempted, yet `rebuttalFailed` grew, the JSON detection output labelled the match `"delivery":"failed"`, and no `rebuttal_delivery` event existed to explain it, so counter-based and event-based dashboards disagreed while the watch runbook's "Delivery failing" triage walked healthy infrastructure. An empty rebuttal is now a bounded skip counted in the new `rebuttalSuppressedEmptyRebuttal` breakdown counter (never in `rebuttalFailed`/`failedRebuttals`, no delivery event, and the per-pattern cooldown is not consumed), and `isValidExcuse` rejects whitespace-only rebuttals at load so a hand-edited `custom-excuses.json` entry is surfaced as a `store_entries_dropped` warning instead of phantom-failing per flush (#622).
 - Horizontal cursor moves in watched pane output — cursor forward (`ESC[nC`/`ESC[na`) and absolute-column moves (`ESC[nG`/`` ESC[n` ``), plus their C1 forms — are no longer dropped with the rest of the terminal escape junk before pattern matching. They draw the blank cells between words on screen, so `watch`, `check` and `hook` now keep that gap as a single space: `standing` + `ESC[1C` + `by` previously reached the matcher as `standingby`, and neither the pattern nor its keywords matched, letting `check --fail-on-match` exit 0 on excuse text drawn that way (#616).
 
 ## 0.17.0 - 2026-12-28
