@@ -153,7 +153,7 @@ describe('help', () => {
     const cliLines = out.split('\n').filter(l => /^\s+--cli=claude\s+CLI type/.test(l));
     assert.strictEqual(cliLines.length, 2, 'expected --cli help lines for attach and watch');
     for (const line of cliLines) {
-      assert.match(line, /CLI type \([^)]+\) — default claude$/, `help line must state the default: ${line}`);
+      assert.match(line, /CLI type \([^)]+\) \(default claude\)$/, `help line must state the default: ${line}`);
     }
   });
 
