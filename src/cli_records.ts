@@ -2,16 +2,6 @@ import { recordSighting, listSightings, AUTO_LEARN_CONFIDENCE_THRESHOLD } from '
 import { getAllExcuses } from './excuses.js';
 import { CATEGORY_LABELS } from './types.js';
 import type { ExcuseCategory, Excuse } from './types.js';
-// Deep import on purpose: the transitional spliced-flag reap below must split
-// a multi-word --rationguard-bin exactly the way pluk's attach() splits it
-// when it spawns the watcher, or the pattern here and the command line there
-// drift apart. resolveRationguardBin is deep-imported for the same reason:
-// cmdAttach pre-runs pluk's own bin resolution so a bin whose first word does
-// not resolve fails attach before the reap kills the session's running
-// watcher, and reusing the one implementation means the pre-check cannot
-// drift from the check that gates the spawn. pluk re-exports neither from its
-// index, so this is the only way to share the implementations instead of
-// maintaining lookalikes that can diverge.
 import { sanitizeForTerminal, stringifyForTerminal } from './sanitize.js';
 import { requireBooleanFlag, requireValueFlag } from './flags.js';
 
@@ -152,5 +142,3 @@ export function cmdSightings(flags: Record<string, string>): void {
   }
   console.log();
 }
-
-// Shorthand and implicit checks must not silently ignore another command's

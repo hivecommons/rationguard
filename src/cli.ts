@@ -287,6 +287,7 @@ function cmdPrompt(flags: Record<string, string>): void {
   console.log(block);
 }
 
+// Shorthand and implicit checks must not silently ignore another command's
 // flags either; they keep their own wording because the "command" is text.
 function rejectNonCheckFlags(flags: Record<string, string>, name: string): void {
   if (Object.keys(flags).some(flag => flag !== 'help' && !(COMMAND_FLAGS.check as readonly string[]).includes(flag))) {

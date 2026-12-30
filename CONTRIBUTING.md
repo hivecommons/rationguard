@@ -116,7 +116,8 @@ README headings against `README.md`, and the starter-issue, issue-form and
 community links in this guide must stay in place. Every `rationguard <command> --flag`
 shown in code in `README.md`, `CONTRIBUTING.md`, `SECURITY.md` and
 `runbooks/*.md` is likewise checked against the subcommands `main()`
-dispatches and the flags `src/cli.ts` reads, and the help text must list the
+dispatches and the flags the three CLI source files (`src/cli.ts`,
+`src/cli_records.ts`, `src/cli_session.ts`) read, and the help text must list the
 same flags. The supported-CLI matrix in `ROADMAP.md` and the `--dangerous`
 table in `README.md` are checked against the `--cli` values in the help text
 and the flag mapping in the installed `@hivecommons/pluk`. Every `watch`
@@ -128,7 +129,8 @@ name the `package.json` version, say `main` is ahead of it and link the
 changelog, so the docs cannot describe unreleased behaviour as published
 without telling the reader. Run it whenever you touch anything under
 `.github/`, the `files` field in `package.json`, the subcommands, flags or
-`--cli` values in `src/cli.ts`, `ExcuseCategory` in `src/types.ts`, a README
+`--cli` values in `src/cli.ts`, `src/cli_records.ts` or `src/cli_session.ts`,
+`ExcuseCategory` in `src/types.ts`, a README
 heading, the `--dangerous` table or supported-CLI matrix, the `@hivecommons/pluk`
 version, a CLI invocation in the docs or runbooks, or a diagnostics counter,
 delivery failure reason or `logEvent()` name:

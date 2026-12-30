@@ -17,7 +17,7 @@ import { execFileSync } from 'node:child_process';
 import { requirePathFlag, requireBooleanFlag, requireValueFlag, requireDiagnosticsSeconds, requireOneOf, requireWatchPatterns } from './flags.js';
 import { ANSI_RED, ANSI_YELLOW, ANSI_GREEN, ANSI_CYAN, ANSI_DIM, ANSI_BOLD, ANSI_RESET, colorConfidence, provenanceTag } from './cli_records.js';
 
-export function warnSubscribeIgnoredFlags(flags: Record<string, string>): void {
+function warnSubscribeIgnoredFlags(flags: Record<string, string>): void {
   // --cli is deliberately not warned about: pluk's attach always passes it to
   // `watch` without --mode, and the watcher still logs it in verbose mode.
   for (const name of ['patterns-dir']) {
@@ -27,12 +27,12 @@ export function warnSubscribeIgnoredFlags(flags: Record<string, string>): void {
   }
 }
 
-export function shellQuote(value: string): string {
+function shellQuote(value: string): string {
   return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
 // pluk takes the rationguard command as a shell-word string.
-export function selfCommand(): string {
+function selfCommand(): string {
   return `${shellQuote(process.execPath)} ${shellQuote(process.argv[1] ?? '')}`;
 }
 
@@ -64,7 +64,7 @@ export function selfCommand(): string {
 //
 // Delete this reap (and the splitShellWords and escapeRegex imports above) one
 // release after the one shipping it: no spliced-form watcher can still be running then.
-export function reapSplicedFlagWatchers(session: string, bin: string): void {
+function reapSplicedFlagWatchers(session: string, bin: string): void {
   const escapedSession = session.replace(/\./g, '\\.');
   // Spliced watcher flags sit between the bin words and `watch`
   // (`<bin> --diagnostics=30 watch <session> …`); match only #563's two
