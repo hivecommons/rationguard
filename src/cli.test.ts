@@ -1889,7 +1889,16 @@ describe('watch (live subscribe)', () => {
   });
 
   it('--diagnostics writes the final summary when stdin closes in --mode=watch', () => {
-    const res = run(['watch', 'watch-diag-eof', '--mode=watch', '--diagnostics'], 'This is too complex to fix right now\n');
+    // The process cannot exit before the pending flushes are done (#579
+    // beforeExit ordering): rationguard's raw-output timer and, on stdin EOF,
+    // pluk's state-flush keep-alive window (it ref()s its unref'd flush timer
+    // so a deferred verdict is not lost). Shorten both so the subprocess does
+    // not sit out the 2 s / 3 s defaults in wall-clock time.
+    const res = run(
+      ['watch', 'watch-diag-eof', '--mode=watch', '--diagnostics'],
+      'This is too complex to fix right now\n',
+      { RATIONGUARD_RAW_OUTPUT_FLUSH_MS: '50', PLUK_STATE_FLUSH_MS: '50' },
+    );
     assert.strictEqual(res.status, 0, res.stderr);
 
     const diag = res.stderr.split('\n')
@@ -2445,7 +2454,7 @@ describe('watch (live stdin classification)', () => {
     const session = 'watch-stdin';
     const child = spawn(process.execPath, [CLI, 'watch', session, '--mode=watch', '--cli=claude'], {
       cwd: projectDir,
-      env: { ...process.env, HOME: homeDir },
+      env: { ...process.env, HOME: homeDir, RATIONGUARD_RAW_OUTPUT_FLUSH_MS: '50' },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -2453,8 +2462,9 @@ describe('watch (live stdin classification)', () => {
     child.stdout!.on('data', (d: Buffer) => { stdout += d.toString(); });
     child.stderr!.on('data', (d: Buffer) => { stderr += d.toString(); });
 
-    // Detections flush on the watcher's 2s raw-output timer, so keep writing
-    // the excuse line until the subprocess reports it (or give up after ~10s).
+    // Detections flush on the watcher's raw-output timer, shortened to 50 ms
+    // via RATIONGUARD_RAW_OUTPUT_FLUSH_MS, so keep writing the excuse line
+    // until the subprocess reports it (or give up after ~10s).
     for (let i = 0; i < 40 && !stdout.includes('Rebuttal:'); i++) {
       child.stdin!.write('no work found\n');
       await sleep(250);

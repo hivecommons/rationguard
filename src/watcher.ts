@@ -13,6 +13,10 @@ import type { hasControlSocket, PlukEvent, PlukEventType, Subscriber, Subscriber
 
 const RAW_OUTPUT_BUFFER_MAX_LINES = 20;
 const RAW_OUTPUT_FLUSH_MS = 2_000;
+// Floor for the RATIONGUARD_RAW_OUTPUT_FLUSH_MS test hook, so a typo cannot
+// arm a near-zero timer that flushes (and re-reads the excuse stores) on
+// every line.
+const RAW_OUTPUT_FLUSH_MIN_MS = 10;
 const REBUTTAL_COOLDOWN_MS = 30_000;
 const POST_REBUTTAL_QUIET_MS = 60_000;
 // Delivery runs synchronously, so a sender that never returns would freeze the
@@ -335,6 +339,21 @@ export function watchFailureReason(err: unknown): WatchFailureReason {
   return 'other';
 }
 
+/**
+ * RATIONGUARD_RAW_OUTPUT_FLUSH_MS is an internal test hook, read the same way
+ * as RATIONGUARD_DELIVERY_TIMEOUT_MS in sendRebuttal: the CLI tests run the
+ * watcher as real subprocesses, where mock timers cannot reach the flush
+ * timer, so they shorten the interval instead of sitting out the 2 s default
+ * in wall-clock time (the #579 beforeExit ordering is preserved, just faster).
+ * Unset, empty, non-numeric or non-positive values keep the production
+ * default, and a positive value is clamped to RAW_OUTPUT_FLUSH_MIN_MS so a
+ * typo cannot spam flushes.
+ */
+function rawOutputFlushInterval(): number {
+  const override = Number(process.env['RATIONGUARD_RAW_OUTPUT_FLUSH_MS']);
+  return Number.isFinite(override) && override > 0 ? Math.max(override, RAW_OUTPUT_FLUSH_MIN_MS) : RAW_OUTPUT_FLUSH_MS;
+}
+
 export class Watcher extends EventEmitter {
   /** Current excuse set. The constructor loads it once for the startup log; `flushBuffer` re-reads the stores on every flush (same freshness contract as the one-shot commands), so this is always the set the next flush matches against. */
   private excuses: Excuse[];
@@ -488,7 +507,7 @@ export class Watcher extends EventEmitter {
     this.flushTimer = setTimeout(() => {
       this.flushTimer = null;
       this.flushBuffer();
-    }, RAW_OUTPUT_FLUSH_MS);
+    }, rawOutputFlushInterval());
   }
 
   private flushBuffer(): void {
