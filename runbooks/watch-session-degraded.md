@@ -191,7 +191,12 @@ event, so there check that the watcher process is still running.
 3. Project-local excuses are detection-only and never trigger a rebuttal, so
    a match from an untrusted working directory with `rebuttalSent` at 0 is
    expected.
-4. `--verbose` logs `sendRebuttal: pluk-send failed: <error>` with the
+4. The excuse stores (`~/.rationguard` and `./.rationguard`) are re-read on
+   every flush, so a pattern promoted by `rationguard add` or a hand-edited
+   custom excuse applies to a running watcher on its next flush — no restart
+   needed. (A degraded pluk pattern set in `--mode=watch` is separate and does
+   require a restart; see `pattern_warn` above.)
+5. `--verbose` logs `sendRebuttal: pluk-send failed: <error>` with the
    underlying reason.
 
 ## Delivery failing
