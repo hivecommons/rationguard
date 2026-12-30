@@ -9,7 +9,11 @@
 // silently ignored rather than rejected. Pin every `rationguard <cmd>
 // --flag` that appears in code (fenced blocks and inline spans) to the
 // subcommands main() dispatches and the flags cli.ts actually reads, the
-// same way issue-forms.test.cjs pins the issue forms to src/cli.ts.
+// same way issue-forms.test.cjs pins the issue forms to src/cli.ts. The
+// per-command check at the bottom also pins the flags each command's
+// COMMAND_FLAGS entry allows to the flags shown under that command's own
+// header in --help, so a flag documented only under another command (the
+// drift #661 filed for list/sightings --json) fails here.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync, readdirSync } = require('node:fs');
@@ -17,6 +21,7 @@ const { join } = require('node:path');
 
 const repoRoot = join(__dirname, '../..');
 const CLI_SRC = readFileSync(join(repoRoot, 'src/cli.ts'), 'utf8');
+const FLAGS_SRC = readFileSync(join(repoRoot, 'src/flags.ts'), 'utf8');
 
 // Every markdown file an operator or contributor is pointed at.
 const DOC_FILES = [
@@ -50,6 +55,51 @@ function helpText() {
   const match = CLI_SRC.match(/const HELP = `([\s\S]*?)`;\n/);
   assert.ok(match, 'src/cli.ts must define `const HELP = `...``');
   return match[1];
+}
+
+// The per-command allowlist rejectUnsupportedFlags enforces (#525): each
+// command rejects every flag not in its entry. cli.test.ts checks the table
+// against the flags each cmd* function reads, so it cannot drift from the
+// code — this file checks it against the docs.
+function commandFlags() {
+  const start = FLAGS_SRC.indexOf('export const COMMAND_FLAGS = {');
+  assert.notEqual(start, -1, 'src/flags.ts must define `export const COMMAND_FLAGS = {`');
+  const body = FLAGS_SRC.slice(start, FLAGS_SRC.indexOf('} as const', start));
+  const table = {};
+  for (const m of body.matchAll(/^ {2}([a-z][a-z-]*): \[([^\]]*)\],$/gm)) {
+    table[m[1]] = [...m[2].matchAll(/'([a-z-]+)'/g)].map(f => f[1]);
+  }
+  assert.ok(Object.keys(table).length > 0, 'found no COMMAND_FLAGS entries in src/flags.ts');
+  return table;
+}
+
+// The flags HELP shows under each command. Only the styled headers
+// (`  ${ANSI_CYAN}rationguard check${ANSI_RESET} ...`) introduce a command's
+// block: the plain `  rationguard attach my-agent --cli=...` example lines
+// further down HELP are not headers, and neither are the ${ANSI_DIM}
+// comments or the ${ANSI_BOLD} section titles. A header line can itself
+// carry a flag (`check --file=<path>`), and the block's flag lines are
+// 4-space indented — the global OUTPUT block's 2-space `--json` belongs to
+// no command. A command styled more than once (attach opens QUICK START and
+// returns in REAL-TIME DETECTION) accumulates one unioned set.
+const HELP_HEADER = /^ {2}\$\{ANSI_CYAN\}rationguard ([a-z][a-z-]*)/;
+const HELP_FLAG_LINE = /^ {4}--([a-z][a-z-]*)/;
+
+function helpFlagsPerCommand() {
+  const blocks = new Map();
+  let current = null;
+  for (const line of helpText().split('\n')) {
+    const header = line.match(HELP_HEADER);
+    if (header) {
+      current = header[1];
+      if (!blocks.has(current)) blocks.set(current, new Set());
+      for (const f of line.matchAll(/(?:^|\s)--([a-z][a-z-]*)/g)) blocks.get(current).add(f[1]);
+      continue;
+    }
+    const flag = line.match(HELP_FLAG_LINE);
+    if (current && flag) blocks.get(current).add(flag[1]);
+  }
+  return blocks;
 }
 
 // Code the reader is expected to type: fenced blocks first, then inline
@@ -135,4 +185,34 @@ test('help text lists every dispatched subcommand', () => {
     .filter(c => !ALIASES.has(c))
     .filter(c => !new RegExp(`rationguard(?:\\$\\{ANSI_RESET\\})? ${c}\\b`).test(help));
   assert.deepEqual(missing, [], 'main() dispatches subcommands the help text does not show');
+});
+
+// #661: the checks above compare whole-file flag sets, so a flag read for
+// one command passed as long as its name appeared anywhere in help (under
+// another command, or in the global OUTPUT block) — `list --json` and
+// `sightings --json` shipped implemented and tested but undocumented under
+// their own commands. Compare per command instead.
+test('help shows each COMMAND_FLAGS flag under the command that reads it', () => {
+  const table = commandFlags();
+  const blocks = helpFlagsPerCommand();
+
+  const missing = [];
+  for (const [command, allowed] of Object.entries(table)) {
+    const shown = blocks.get(command);
+    assert.ok(shown, `help text never shows a styled header line for ${command}`);
+    for (const flag of allowed) {
+      if (!shown.has(flag)) missing.push(`${command}: --${flag}`);
+    }
+  }
+  assert.deepEqual(missing, [], 'COMMAND_FLAGS entries the help text does not show under their own command');
+
+  const extra = [];
+  for (const [command, shown] of blocks) {
+    const allowed = table[command];
+    if (!allowed) continue; // `help` is documented but reads no flags.
+    for (const flag of shown) {
+      if (!allowed.includes(flag)) extra.push(`${command}: --${flag}`);
+    }
+  }
+  assert.deepEqual(extra, [], 'help text shows flags under a command that rejects them');
 });

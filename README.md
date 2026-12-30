@@ -160,6 +160,9 @@ SESSION          CLI       STATE     TMUX  LAST ACTIVITY EVENTS
 scanner          claude    working   ●     2s ago        1204
 helper           claude    idle      ●     45s ago       892
 
+# Same list as JSON (one object per session, for jq or dashboards)
+rationguard sessions --json
+
 # Watch one
 rationguard watch scanner --rebuttal=send
 ```
@@ -457,9 +460,14 @@ rationguard add "synergizing the deliverables" \
 
 # Lists recorded sightings and their counts
 rationguard sightings
+
+# Machine-readable output: the excuse store / sightings as a JSON array
+# (for jq, or diffing the store between machines)
+rationguard list --json
+rationguard sightings --json
 ```
 
-`rationguard add` and `rationguard sightings` always use the trusted per-user `~/.rationguard/` store. `add` records sightings in `~/.rationguard/sightings.json` and is the only command that promotes: when a pattern's total sighting count reaches 3, `add` promotes the pattern into `~/.rationguard/custom-excuses.json`. Sightings recorded automatically from `check`, `watch` and `hook` detections are count-only — they increment the count (shown by `sightings` as `3/3`), but they never promote, so a recurring detected excuse needs an explicit `rationguard add` to become a custom excuse. `sightings` lists the recorded sightings.
+`rationguard add` and `rationguard sightings` always use the trusted per-user `~/.rationguard/` store. `add` records sightings in `~/.rationguard/sightings.json` and is the only command that promotes: when a pattern's total sighting count reaches 3, `add` promotes the pattern into `~/.rationguard/custom-excuses.json`. Sightings recorded automatically from `check`, `watch` and `hook` detections are count-only — they increment the count (shown by `sightings` as `3/3`), but they never promote, so a recurring detected excuse needs an explicit `rationguard add` to become a custom excuse. `sightings` lists the recorded sightings; `list` shows every known excuse (built-in + custom), and both take `--json` to print the same data as a JSON array for scripting (`jq`, diffing the store between machines).
 
 Auto-learning from `check`, `watch` and `hook` is best-effort: if `~/.rationguard/` cannot be written (read-only HOME, permission denied), detection and rebuttals still work and the sighting is skipped silently. See `runbooks/learned-excuses-store.md` to diagnose a store that stops accumulating sightings.
 
@@ -513,6 +521,7 @@ const fullBlock = generatePromptBlock({ excuses: getAllExcuses() });
 | `rationguard attach <session> --dangerous` | Start agent + pluk + rationguard + terminal (skip permissions) |
 | `rationguard <command> --help` (or `-h`) | Show usage from any position, without running the command |
 | `rationguard sessions` (alias: `ls`) | List active pluk-monitored agent sessions |
+| `rationguard sessions --json` | List active sessions as a JSON array |
 | `rationguard watch <session>` | Real-time detection via pluk |
 | `rationguard watch <session> --rebuttal=send` | Detect and auto-rebut (30s cooldown + 60s quiet period) |
 | `rationguard check <text>` | Check for excuse patterns |
@@ -525,7 +534,9 @@ const fullBlock = generatePromptBlock({ excuses: getAllExcuses() });
 | `rationguard attach <session> --no-open --verbose` | Skip opening a terminal window and print debug output |
 | `rationguard add "excuse" --category=...` | Record an excuse sighting |
 | `rationguard list` | Show all known excuses |
+| `rationguard list --json` | Show all known excuses as a JSON array |
 | `rationguard sightings` | Show recorded sightings and counts |
+| `rationguard sightings --json` | Show recorded sightings as a JSON array |
 
 ---
 
