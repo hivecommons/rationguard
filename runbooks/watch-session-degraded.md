@@ -133,8 +133,10 @@ logs, then see "Delivery failing"). A `failed` line also carries a bounded
 `reason`: `tmux_not_found` (tmux is not installed or not on `PATH`),
 `session_not_found` (the tmux session or server is gone), `timeout`
 (`pluk-send` or tmux did not return within 10s, or `pluk-send` hit its own
-inner 5 s tmux limit and exited naming `ETIMEDOUT` on stderr; a `pluk-send`
-timeout is not retried through tmux, because the text may already be typed,
+inner 5 s tmux limit and gave up — reported as exit code 75, or as exit 1
+naming `ETIMEDOUT` on stderr on pluk versions without the exit code; a
+`pluk-send` timeout is not retried through tmux, because the text may
+already be typed,
 so check the pane and whether the tmux server is hung), `control_socket`
 (`pluk-send` failed and the run dir has a control socket for the session, so
 the tmux fallback was skipped to avoid typing into an unrelated tmux session
@@ -189,7 +191,12 @@ event, so there check that the watcher process is still running.
 3. Project-local excuses are detection-only and never trigger a rebuttal, so
    a match from an untrusted working directory with `rebuttalSent` at 0 is
    expected.
-4. `--verbose` logs `sendRebuttal: pluk-send failed: <error>` with the
+4. The excuse stores (`~/.rationguard` and `./.rationguard`) are re-read on
+   every flush, so a pattern promoted by `rationguard add` or a hand-edited
+   custom excuse applies to a running watcher on its next flush — no restart
+   needed. (A degraded pluk pattern set in `--mode=watch` is separate and does
+   require a restart; see `pattern_warn` above.)
+5. `--verbose` logs `sendRebuttal: pluk-send failed: <error>` with the
    underlying reason.
 
 ## Delivery failing

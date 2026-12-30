@@ -126,22 +126,39 @@ function sanitizeRebuttal(rebuttal: string): string {
 export type DeliveryFailureReason = 'tmux_not_found' | 'session_not_found' | 'tmux_error' | 'timeout' | 'control_socket';
 
 /**
+ * Exit code a `pluk-send` that gave up on its own inner per-command tmux
+ * limit reports: 75, `EX_TEMPFAIL` in sysexits.h — the conventional code for
+ * a temporary failure a one-shot delivery command must not blindly retry.
+ * The exit code is pluk's machine-readable timeout signal, so the
+ * no-double-delivery guard below does not depend on pluk-send's stderr
+ * wording, which is not part of pluk's versioned API and already changed
+ * shape once (#595); pluk versions without the code still exit 1, which the
+ * stderr-shape fallback keeps covering (hivecommons/rationguard#674).
+ */
+const PLUK_SEND_INNER_TIMEOUT_EXIT = 75;
+
+/**
  * True when a failed `pluk-send` delivery was a timeout either way: killed by
  * rationguard's own outer limit (`err.code === 'ETIMEDOUT'`), or stopped by
- * pluk's inner per-command tmux limit (5 s in @hivecommons/pluk 0.14.0),
- * which `pluk-send` surfaces as exit 1 with the timeout named on stderr
- * (`failed to send to session "…": spawnSync tmux ETIMEDOUT`) instead of an
- * ETIMEDOUT error (hivecommons/rationguard#595). Only the child's stderr is
- * matched — never `err.message`, which embeds the rebuttal text on the failed
- * command line — and only in pluk's inner-timeout shape (`spawnSync …
- * ETIMEDOUT` with no `Command failed:` argv, which an ordinary non-zero tmux
- * exit prefixes to the rebuttal text), so a rebuttal or session name that
- * happens to contain the word cannot read as a timeout and suppress the tmux
- * fallback.
+ * pluk's inner per-command tmux limit (5 s in @hivecommons/pluk 0.14.0).
+ * The inner limit is decided by the machine-readable signal first —
+ * `pluk-send` exits {@link PLUK_SEND_INNER_TIMEOUT_EXIT} (execFileSync
+ * reports the child's exit code as `err.status`; Node's own error names like
+ * `ETIMEDOUT` stay in `err.code`) — and, for pluk versions without the code,
+ * by matching the child's stderr against the shape it surfaces there:
+ * exit 1 with the timeout named on stderr (`failed to send to session "…":
+ * spawnSync tmux ETIMEDOUT`) instead of an ETIMEDOUT error
+ * (hivecommons/rationguard#595). Only the child's stderr is matched — never
+ * `err.message`, which embeds the rebuttal text on the failed command line —
+ * and only in pluk's inner-timeout shape (`spawnSync … ETIMEDOUT` with no
+ * `Command failed:` argv, which an ordinary non-zero tmux exit prefixes to
+ * the rebuttal text), so a rebuttal or session name that happens to contain
+ * the word cannot read as a timeout and suppress the tmux fallback.
  */
 export function plukSendTimedOut(err: unknown): boolean {
-  const e = err as { code?: unknown; stderr?: unknown } | null;
+  const e = err as { code?: unknown; status?: unknown; stderr?: unknown } | null;
   if (e?.code === 'ETIMEDOUT') return true;
+  if (e?.status === PLUK_SEND_INNER_TIMEOUT_EXIT) return true;
   const stderr = String(e?.stderr ?? '');
   return !stderr.includes('Command failed:') && /spawnSync .+ ETIMEDOUT/.test(stderr);
 }
@@ -306,14 +323,20 @@ export function emptyWatcherStats(): WatcherStats {
 export type PatternWarnReason = 'invalid_pattern' | 'patterns_fallback' | 'unrecognized';
 
 /**
- * Collapse a pluk onWarn message into one of the {@link PatternWarnReason}
- * slugs. pluk currently warns "… is not a valid regular expression (…);
- * detector disabled" for an unparsable pattern and "patterns-dir … has no
- * readable <cli>.patterns; …" for a fallback to the bundled set; anything
- * else (a future pluk message shape) maps to `unrecognized` rather than
- * being passed through.
+ * Collapse a pluk onWarn report into one of the {@link PatternWarnReason}
+ * slugs. The machine-readable signal is consumed first: a pluk that passes
+ * the reason slug as a second onWarn argument (`reason`) is classified by
+ * that token, which is part of the versioned contract, so a pluk release
+ * that rewords its warning text cannot degrade the classification
+ * (hivecommons/rationguard#674); an unknown or absent token falls back to
+ * matching the message text, where pluk currently warns "… is not a valid
+ * regular expression (…); detector disabled" for an unparsable pattern and
+ * "patterns-dir … has no readable <cli>.patterns; …" for a fallback to the
+ * bundled set. Anything else (a future pluk message shape with no token)
+ * maps to `unrecognized` rather than being passed through.
  */
-export function patternWarnReason(msg: string): PatternWarnReason {
+export function patternWarnReason(msg: string, reason?: string): PatternWarnReason {
+  if (reason === 'invalid_pattern' || reason === 'patterns_fallback') return reason;
   if (/not a valid regular expression/.test(msg)) return 'invalid_pattern';
   if (/^patterns-dir /.test(msg)) return 'patterns_fallback';
   return 'unrecognized';
@@ -323,19 +346,33 @@ export function patternWarnReason(msg: string): PatternWarnReason {
 export type WatchFailureReason = 'log_wait_timeout' | 'io_error' | 'other';
 
 /**
+ * Stable code a pluk subscriber tags its log-wait-timeout error with
+ * (`err.code = 'PLUK_LOG_WAIT_TIMEOUT'`), so the classification does not
+ * depend on the error's message wording, which is not part of pluk's
+ * versioned API; pluk versions without the code still carry the
+ * "Timeout waiting for <path>" message the fallback below matches
+ * (hivecommons/rationguard#674).
+ */
+const PLUK_LOG_WAIT_TIMEOUT_CODE = 'PLUK_LOG_WAIT_TIMEOUT';
+
+/**
  * Classify a fatal watcher error without copying any of its text, which names
- * log paths. pluk's subscriber reports a log that never appeared as
+ * log paths. The machine-readable signal is consumed first: a pluk that tags
+ * the error with {@link PLUK_LOG_WAIT_TIMEOUT_CODE} is classified by that
+ * code. Otherwise pluk's subscriber reports a log that never appeared as
  * "Timeout waiting for <path>"; filesystem failures carry an errno code
  * (`EACCES`), unlike Node's own `ERR_*` codes (a pluk that fails to import).
  */
 export function watchFailureReason(err: unknown): WatchFailureReason {
   const e = err as { code?: unknown; message?: unknown } | null;
+  if (e?.code === PLUK_LOG_WAIT_TIMEOUT_CODE) return 'log_wait_timeout';
   if (/^Timeout waiting for /.test(String(e?.message ?? ''))) return 'log_wait_timeout';
   if (/^E[A-Z0-9]+$/.test(String(e?.code ?? ''))) return 'io_error';
   return 'other';
 }
 
 export class Watcher extends EventEmitter {
+  /** Current excuse set. The constructor loads it once for the startup log; `flushBuffer` re-reads the stores on every flush (same freshness contract as the one-shot commands), so this is always the set the next flush matches against. */
   private excuses: Excuse[];
   private opts: WatcherOptions;
   private buffer: string[] = [];
@@ -426,7 +463,10 @@ export class Watcher extends EventEmitter {
         cli: this.opts.cli ?? 'claude',
         patternsDir: this.opts.patternsDir,
         includeRaw: true,
-        onWarn: (msg: string) => this.handlePatternWarn(msg),
+        // The optional second argument is pluk's machine-readable reason token
+        // (hivecommons/rationguard#674); a pluk that passes only the message
+        // leaves it undefined and the text fallback classifies.
+        onWarn: (msg: string, reason?: string) => this.handlePatternWarn(msg, reason),
         onEvent: (event: PlukEvent) => this.handleEvent(event),
       });
     }
@@ -439,8 +479,8 @@ export class Watcher extends EventEmitter {
    * (cli + reason slug, never the message) so a degraded classifier is
    * visible under `--log-format=json` instead of silently degrading.
    */
-  private handlePatternWarn(msg: string): void {
-    const reason = patternWarnReason(msg);
+  private handlePatternWarn(msg: string, reasonToken?: string): void {
+    const reason = patternWarnReason(msg, reasonToken);
     const cli = this.opts.cli ?? 'claude';
     logEvent(
       'pattern_warn',
@@ -492,6 +532,19 @@ export class Watcher extends EventEmitter {
 
   private flushBuffer(): void {
     if (this.buffer.length === 0) return;
+
+    // Re-read the stores on every flush so a running watcher has the same
+    // freshness contract as the one-shot commands (check/hook/prompt load the
+    // full set per invocation): a pattern promoted by `rationguard add`, or a
+    // hand-edited custom or project-local excuse, is detected by the next
+    // flush instead of only by watchers started after the change (#675).
+    // Flushes fire on the RAW_OUTPUT_FLUSH_MS inactivity timer, a full
+    // buffer, an idle transition and stop(), so the reload rate is bounded
+    // by output rate, not time; getAllExcuses() parses two small JSON files,
+    // so a plain per-flush reload stays cheap.
+    // Project-local entries stay detection-only: getAllExcuses re-applies the
+    // `source` tag on every load.
+    this.excuses = getAllExcuses();
 
     this.flushCount++;
     this.stats_.flushCount++;
