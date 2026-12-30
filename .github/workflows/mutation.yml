@@ -1,12 +1,25 @@
 # Advisory mutation-testing report (#331). Report-only: mutation score never
 # fails CI (stryker thresholds.break is null) and this is not a required check.
 # A scheduled or dispatched run in which any shard produced no report does fail,
-# via the `unmeasured` job (hivecommons/pluk#752). The tree is split into three shards so every nightly shard finishes
+# via the `unmeasured` job (hivecommons/pluk#752). The tree is split into shards so every nightly shard finishes
 # inside its budget and writes an incremental file on main that pull-request
-# runs restore (#347, #400) — the nightly passes --force so that seed is
+# runs restore (#347, #400, #620) — the nightly passes --force so that seed is
 # remeasured every night (#431). Pull requests mutate only the changed src files of
 # each shard under a 20-minute budget; shards with no changed file are skipped.
 # Ratchet is a separate, later decision.
+#
+# Shard sizing (#620): the 12-27..12-29 nightlies measured the whole-suite
+# command runner at ~0.31-0.33 minutes per non-test src line on the 4-vCPU
+# runners (12-29: cli 329 min / 1070 lines, learner 228 / 742; rest needed
+# ~417 / 1271), so a shard only fits the 330-minute step budget while it stays
+# under ~1000 lines. The three-shard split of #401 crossed that line once
+# #595/#599/#604 landed: cli finished one minute under budget on 12-29 and
+# rest was killed at 79%. cli.ts alone is ~888 lines (~265 measured minutes)
+# and cannot be split across shards, so it gets a shard of its own and the
+# other three are kept under ~850 lines each. This is enforced at PR time:
+# .github/tests/mutation-workflow.test.cjs fails when a shard's line count at
+# the measured rate exceeds the nightly step budget, so src growth re-trips
+# the guard in CI instead of silently killing the nightly run.
 name: Mutation (advisory)
 
 on:
@@ -33,13 +46,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # Four shards sized by the measured minutes above, not by file count
+        # (#620): cli.ts is a shard of its own because it alone runs ~265
+        # measured minutes; learner keeps the store/excuse domain; the old
+        # 9-file `rest` shard is split into watch and check so neither
+        # approaches the 330-minute budget. The `unmeasured` job reads the
+        # expected shard count from this run's own jobs, so it follows the
+        # matrix unchanged.
         include:
           - shard: cli
-            files: src/cli.ts,src/flags.ts
+            files: src/cli.ts
           - shard: learner
-            files: src/learner.ts,src/storelock.ts
-          - shard: rest
-            files: src/watcher.ts,src/checker.ts,src/defaults.ts,src/sanitize.ts,src/diagnostics.ts,src/types.ts,src/excuses.ts,src/index.ts,src/stopwords.ts
+            files: src/learner.ts,src/storelock.ts,src/excuses.ts
+          - shard: watch
+            files: src/watcher.ts,src/sanitize.ts,src/diagnostics.ts
+          - shard: check
+            files: src/checker.ts,src/defaults.ts,src/flags.ts,src/stopwords.ts,src/types.ts,src/index.ts
     env:
       INCREMENTAL_FILE: reports/stryker-incremental/${{ matrix.shard }}.json
     steps:

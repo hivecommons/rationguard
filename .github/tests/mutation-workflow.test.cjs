@@ -25,6 +25,11 @@
 //      while a PR run must reuse it to fit its budget (#431).
 //   8. A non-pull-request run fails when any shard job produced no report
 //      (hivecommons/pluk#752).
+//   9. Every shard, sized at the measured nightly rate of ~0.33 minutes per
+//      non-test src line, fits the nightly step budget: the three-shard split
+//      of #401 silently outgrew its budget once #595/#599/#604 landed and two
+//      shards were killed mid-run two nights in a row (#620), so shard sizing
+//      is checked in PR CI instead of only in the Actions tab.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync, readdirSync } = require('node:fs');
@@ -174,6 +179,41 @@ test('shard matrix mutates every non-test src/*.ts file exactly once', () => {
   for (const f of listed) assert.ok(sources.includes(f), `shard file ${f} is not a non-test src/*.ts file`);
   assert.equal(new Set(listed).size, listed.length, `a file is listed in two shards: ${listed}`);
   assert.deepEqual([...listed].sort(), sources, 'every non-test src/*.ts file must belong to a shard');
+});
+
+// --- 6b. shards fit the nightly step budget ----------------------------------
+
+// The 12-27..12-29 nightlies measured what a shard costs: the command runner
+// executes the full build+test suite per mutant, and a shard's wall time tracks
+// its non-test src lines at ~0.31-0.33 minutes per line on the 4-vCPU runners
+// (12-29: cli 329 min / 1070 lines, learner 228 / 742; 12-27: rest 257 / 1258).
+// The three-shard split of #401 stopped fitting once #595/#599/#604 landed:
+// cli finished one minute under the 330-minute step budget on 12-29 and rest
+// (1271 lines, ~417 projected minutes) was killed at 79% (#620). Nightly
+// run-time cannot be asserted here, but line counts can: this fails a shard
+// whose size at the measured rate exceeds the nightly step budget, so growth
+// re-trips the guard in PR CI instead of silently killing the nightly run.
+// The rate deliberately counts blank and comment lines — cheap lines only make
+// the estimate conservative — and assumes a typical night; a runner that is
+// ~35% slower (as on 12-28) can still lose a shard, which is what the
+// `unmeasured` job reports.
+const NIGHTLY_RATE_MIN_PER_LINE = 0.33;
+
+test('every shard fits the nightly step budget at the measured nightly rate', () => {
+  const isNightly = s => /github\.event_name\s*!=\s*'pull_request\b/.test(scalar(s, 'if') ?? '');
+  const nightly = strykerSteps.find(isNightly);
+  assert.ok(nightly, 'mutation job must have a nightly Stryker step');
+  const budget = Number(scalar(nightly, 'timeout-minutes'));
+  assert.ok(Number.isInteger(budget) && budget > 0, 'nightly Stryker step must declare timeout-minutes');
+  for (const { shard, files } of shards(HEAD)) {
+    const lines = files.reduce((n, f) => n + readFileSync(join(ROOT, f), 'utf8').split('\n').length, 0);
+    const estimate = lines * NIGHTLY_RATE_MIN_PER_LINE;
+    assert.ok(estimate <= budget,
+      `shard ${shard} is ${lines} non-test src lines (${files.join(',')}), ` +
+      `≈ ${Math.round(estimate)} min at the measured ${NIGHTLY_RATE_MIN_PER_LINE} min/line nightly rate, ` +
+      `over the ${budget}-minute step budget: move files to another shard or split one ` +
+      `(src/cli.ts alone is ~888 lines and needs a shard of its own, #620)`);
+  }
 });
 
 // --- 7. nightly remeasures, pull requests reuse ------------------------------
