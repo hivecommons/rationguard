@@ -890,6 +890,26 @@ describe('corrupt store preservation', () => {
     });
   });
 
+  it('drops a custom excuse whose rebuttal is empty or whitespace-only (#622)', () => {
+    fs.mkdirSync(base(), { recursive: true });
+    const valid: Excuse = { pattern: 'later', rebuttal: 'Act now.', category: 'deferral', keywords: ['later'] };
+    const emptyRebuttal: Excuse = { pattern: 'never', rebuttal: '', category: 'deferral', keywords: ['never'] };
+    const blankRebuttal: Excuse = { pattern: 'soon', rebuttal: ' \t ', category: 'deferral', keywords: ['soon'] };
+    fs.writeFileSync(path.join(base(), 'custom-excuses.json'), JSON.stringify([valid, emptyRebuttal, blankRebuttal]));
+    assert.deepStrictEqual(loadCustomExcuses(dir), [valid]);
+    assert.strictEqual(stderrLines.length, 1);
+    const { timestamp, ...event } = JSON.parse(stderrLines[0]!);
+    assert.ok(!Number.isNaN(Date.parse(timestamp)));
+    assert.deepStrictEqual(event, {
+      rationguard_event: 1,
+      event: 'store_entries_dropped',
+      level: 'warn',
+      filePath: path.join(base(), 'custom-excuses.json'),
+      dropped: 2,
+      kept: 1,
+    });
+  });
+
   it('stays silent when every entry in the trusted store is valid', () => {
     fs.mkdirSync(base(), { recursive: true });
     fs.writeFileSync(path.join(base(), 'sightings.json'), JSON.stringify({ sightings: [validSighting] }));

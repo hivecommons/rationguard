@@ -438,6 +438,10 @@ function isValidExcuse(value: unknown): value is Excuse {
     typeof e['pattern'] === 'string' &&
     e['pattern'].trim().length > 0 &&
     typeof e['rebuttal'] === 'string' &&
+    // Mirrors the pattern check: an empty rebuttal has nothing to deliver, so
+    // a hand-edited entry carrying one is dropped here (surfaced as
+    // store_entries_dropped) instead of phantom-failing delivery per flush (#622).
+    e['rebuttal'].trim().length > 0 &&
     typeof e['category'] === 'string' &&
     Object.prototype.hasOwnProperty.call(CATEGORY_LABELS, e['category']) &&
     Array.isArray(e['keywords']) &&

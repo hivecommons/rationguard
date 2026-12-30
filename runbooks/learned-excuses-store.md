@@ -54,7 +54,9 @@ empty state, which makes the loss permanent unless a copy was kept.
    ```
 
 3. Confirm the shape: a top-level object with a `sightings` array. Entries
-   missing a required field, or with an unknown category, are dropped on load.
+   missing a required field, with an empty `pattern` or `rebuttal`
+   (whitespace-only counts as empty), or with an unknown category, are
+   dropped on load.
 4. Confirm `HOME` is the expected absolute path in the process that runs
    rationguard (a different `HOME` in cron, a service unit or a container means
    a different, empty store).
