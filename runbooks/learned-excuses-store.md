@@ -92,6 +92,11 @@ empty state, which makes the loss permanent unless a copy was kept.
    rationguard check --log-format=json 'This is too complex to fix right now'
    ```
 
+   Every detection also prints a `match` event on stderr at `level` `info`
+   with `category`, `confidence` and `matched` fields (`grep '"event":"match"'`
+   in logs). These lines are the bulk of the output and are not a failure;
+   look for `sighting_record_failed` among them.
+
    The sample text matches a built-in excuse, so `check` tries to record it
    and prints the event if that fails. If the store is writable, this adds a
    real sighting.

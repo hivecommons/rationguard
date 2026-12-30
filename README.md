@@ -185,7 +185,7 @@ If the watcher itself dies, a `watch_failed` line at `level` `warn` carries the
 `session` and a `reason` (`log_wait_timeout`, `io_error` or `other`).
 
 `check --log-format=json` likewise writes one bounded JSON line per match to
-stderr (`rationguard_event`, `event`, `level` (`info`), `category`,
+stderr (`rationguard_event`, `event` (`match`), `level` (`info`), `category`,
 `confidence`, `matched` count, `timestamp`; never the text), and a
 `sighting_record_failed` line at `level` `warn` when the learned-excuses
 store cannot be written. Library users can pass

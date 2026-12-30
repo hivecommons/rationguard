@@ -59,7 +59,10 @@ function deliveryFailureReasons() {
   return reasons;
 }
 
-const mentions = (text, name) => new RegExp('`[^`]*\\b' + name + '\\b[^`]*`').test(text);
+// A name counts only as the whole content of one backticked span on a single
+// line, so an event name that is also an English word (`match`) cannot be
+// satisfied by prose sitting between two unrelated code spans.
+const mentions = (text, name) => new RegExp('`' + name + '`').test(text);
 
 test('every watch diagnostics counter is explained in the watch runbook', () => {
   const text = read(WATCH_RUNBOOK);
@@ -70,6 +73,12 @@ test('every watch diagnostics counter is explained in the watch runbook', () => 
 test('every emitted stderr event is named in some runbook', () => {
   const missing = emittedEventNames().filter(e => !RUNBOOKS.some(r => mentions(r.text, e)));
   assert.deepEqual(missing, [], 'logEvent() names no runbook tells an operator to look for');
+});
+
+test('mentions() needs the name as a whole backticked span, not prose between spans', () => {
+  assert.equal(mentions('run `rationguard list`; entries no longer match. See `store_read_failed`.', 'match'), false);
+  assert.equal(mentions('a `match` event', 'match'), true);
+  assert.equal(mentions('`grep match`', 'match'), false);
 });
 
 test('every rebuttal delivery failure reason is explained in the watch runbook', () => {
