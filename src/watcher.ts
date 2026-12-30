@@ -1,16 +1,15 @@
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync, lstatSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { check } from './checker.js';
 import { recordSightingIfEligible, REBUTTAL_SEND_CONFIDENCE_THRESHOLD } from './learner.js';
 import { logEvent } from './diagnostics.js';
 import { getAllExcuses } from './excuses.js';
 import { sanitizeForTerminal, stripTerminalEscapes } from './sanitize.js';
 import type { Excuse, CheckResult, MatchResult } from './types.js';
-import type { PlukEvent, PlukEventType, Subscriber, SubscriberStats as PlukSubscriberStats, WatchOptions, WatchHandle as PlukWatchHandle, WatchStats as PlukWatchStats } from '@hivecommons/pluk';
+import type { hasControlSocket, PlukEvent, PlukEventType, Subscriber, SubscriberStats as PlukSubscriberStats, WatchOptions, WatchHandle as PlukWatchHandle, WatchStats as PlukWatchStats } from '@hivecommons/pluk';
 
 const RAW_OUTPUT_BUFFER_MAX_LINES = 20;
 const RAW_OUTPUT_FLUSH_MS = 2_000;
@@ -82,27 +81,6 @@ const SESSION_NAME_RE = /^[a-zA-Z0-9_-]+$/;
  */
 function exactTarget(session: string): string {
   return `=${session}:`;
-}
-
-/**
- * True when pluk's run dir holds a control socket for the session, meaning the
- * session does not live on tmux and a tmux session of the same name is
- * unrelated. Mirrors `hasControlSocket` in pluk's control.ts and run-dir.ts,
- * which the package root does not export: `<run-dir>/sessions/<name>.sock`,
- * trusted only when owned by this user.
- */
-function hasControlSocket(session: string, runDir?: string): boolean {
-  const root = runDir?.trim()
-    || process.env['PLUK_RUN_DIR']?.trim()
-    || (process.env['XDG_RUNTIME_DIR']
-      ? join(process.env['XDG_RUNTIME_DIR'], 'pluk')
-      : join(tmpdir(), `pluk-${process.getuid?.() ?? 'user'}`));
-  try {
-    const info = lstatSync(join(resolve(root), 'sessions', `${session}.sock`));
-    return info.isSocket() && (process.getuid === undefined || info.uid === process.getuid());
-  } catch {
-    return false;
-  }
 }
 
 /**
@@ -203,7 +181,7 @@ function logDeliveryJson(session: string, delivery: 'pluk' | 'tmux' | 'failed', 
  */
 type RebuttalOutcome = 'sent' | 'failed' | 'skipped';
 
-function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, json = false, quiet = false, runDir?: string, flush = 0, match = 0): RebuttalOutcome {
+function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, json = false, quiet = false, runDir?: string, flush = 0, match = 0, isControlSocketSession: typeof hasControlSocket = () => false): RebuttalOutcome {
   const rebuttal = sanitizeRebuttal(rebuttalRaw);
   if (!rebuttal) return 'skipped';
 
@@ -243,7 +221,7 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
     }
     // A control-socket session is not on tmux, so send-keys could only reach
     // an unrelated session that happens to share its name.
-    if (hasControlSocket(session, runDir)) {
+    if (isControlSocketSession(session, runDir)) {
       if (json) {
         logDeliveryJson(session, 'failed', flush, match, 'control_socket');
       } else {
@@ -366,6 +344,12 @@ export class Watcher extends EventEmitter {
   private flushTimer: ReturnType<typeof setTimeout> | null = null;
   private subscriber: Subscriber | null = null;
   private watchHandle: PlukWatchHandle | null = null;
+  /**
+   * pluk's own `hasControlSocket`, set by start() before any event can arrive.
+   * Not a static import: this module must stay importable when pluk is not
+   * resolvable (see resolvePlukSendBin).
+   */
+  private isControlSocketSession: typeof hasControlSocket | undefined;
   private verbose: boolean;
   private flushCount = 0;
   private rebuttalCooldowns: Map<string, number> = new Map();
@@ -420,6 +404,7 @@ export class Watcher extends EventEmitter {
     this.log(`starting watcher: session=${this.opts.session} mode=${this.opts.mode} cli=${this.opts.cli ?? 'claude'} rebuttal=${this.opts.rebuttal ?? 'none'}`);
     this.log(`loaded ${this.excuses.length} excuses across ${new Set(this.excuses.map(e => e.category)).size} categories`);
     const pluk = await import('@hivecommons/pluk');
+    this.isControlSocketSession = pluk.hasControlSocket;
 
     if (this.opts.mode === 'subscribe') {
       this.log(`subscribing to JSONL log (runDir=${this.opts.runDir ?? 'default'})`);
@@ -630,7 +615,7 @@ export class Watcher extends EventEmitter {
             continue;
           }
           this.log(`sending rebuttal to ${this.opts.session}: "${this.safe(match.excuse.rebuttal.slice(0, 80))}..."`);
-          const outcome = sendRebuttal(this.opts.session, match.excuse.rebuttal, this.verbose, this.opts.logFormat === 'json', this.opts.quiet, this.opts.runDir, detection.flush, slot);
+          const outcome = sendRebuttal(this.opts.session, match.excuse.rebuttal, this.verbose, this.opts.logFormat === 'json', this.opts.quiet, this.opts.runDir, detection.flush, slot, this.isControlSocketSession);
           if (outcome === 'skipped') {
             // Nothing to send is a bounded skip, never a lost delivery: no
             // attempt was made, so no rebuttal_delivery event either — the
