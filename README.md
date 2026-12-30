@@ -447,7 +447,7 @@ Outputs a markdown table by default (or a YAML block with `--format=yaml`; `--fo
 
 ## Auto-Learning
 
-rationguard learns new excuse patterns from your agents over time.
+rationguard counts excuse patterns it sees and learns new ones from repeated sightings. Detections only count; promotion into a custom excuse is always an explicit `rationguard add`.
 
 ```bash
 # Record a new excuse
