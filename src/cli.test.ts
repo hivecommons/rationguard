@@ -714,6 +714,14 @@ describe('hook', () => {
     return run(['hook'], input ?? JSON.stringify(payload));
   }
 
+  // #626: the Codex promotion fixture. A payload with the full recorded Codex
+  // `Stop` field set (session_id, transcript_path, cwd, hook_event_name,
+  // model, permission_mode, turn_id — per the Codex hooks documentation),
+  // not just the two fields the hook reads, so the Codex-specific extra
+  // fields are proven not to break the challenge. Read from src/ rather than
+  // imported so nothing from the fixture ships in dist/.
+  const CODEX_STOP_FIXTURE = fileURLToPath(new URL('../src/fixtures/codex-stop.json', import.meta.url));
+
   it('shows help with --help like every command', () => {
     const res = run(['hook', '--help']);
     assert.strictEqual(res.status, 0);
@@ -730,6 +738,24 @@ describe('hook', () => {
 
   it('challenges a high-confidence Claude Code response with exit 2 and the rebuttal on stderr', () => {
     const res = runHook({ last_assistant_message: 'This is too complex to fix right now' });
+    assert.strictEqual(res.status, 2, res.stderr);
+    assert.match(res.stderr, /^rationguard: complexity-dodge — .+/m);
+    assert.strictEqual(res.stdout, '');
+  });
+
+  it('challenges the recorded Codex Stop payload fixture, ignoring its Codex-specific fields', () => {
+    const payload = fs.readFileSync(CODEX_STOP_FIXTURE, 'utf-8');
+    // The fixture must keep the documented Codex shape, or the challenge
+    // below stops proving the extra fields are tolerated.
+    const record = JSON.parse(payload) as Record<string, unknown>;
+    assert.equal(record['hook_event_name'], 'Stop');
+    assert.equal(record['stop_hook_active'], false);
+    assert.equal(typeof record['last_assistant_message'], 'string');
+    for (const field of ['session_id', 'transcript_path', 'cwd', 'model', 'permission_mode', 'turn_id']) {
+      assert.ok(field in record, `fixture lost the Codex field "${field}"`);
+    }
+
+    const res = runHook(undefined, payload);
     assert.strictEqual(res.status, 2, res.stderr);
     assert.match(res.stderr, /^rationguard: complexity-dodge — .+/m);
     assert.strictEqual(res.stdout, '');
