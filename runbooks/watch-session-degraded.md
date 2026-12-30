@@ -18,9 +18,16 @@ permanently, but the guard is not doing its job until the cause is fixed.
 npm ls -g @hivecommons/rationguard
 ```
 
-The rest of this runbook describes the current `main`. Releases up to 0.16.0
+The rest of this runbook describes the current `main`. Releases up to 0.17.0
 do not have all of it, so an empty grep or a missing counter there does not mean
 the watcher is healthy.
+
+### 0.17.0 and earlier
+
+- Delivery lines carry no `flush` or `match`, and `--json` detection records
+  no `flush`, so a failure `reason` cannot be attributed to the match that
+  lost its rebuttal: order-match the stderr events against the stdout records
+  instead (workable with one failed match, ambiguous with several).
 
 ### 0.16.0 and earlier
 
@@ -141,6 +148,20 @@ from the run dir if it was left behind and the session is now on tmux), or
 `tmux_error`
 (anything else; rerun without `--log-format=json`, where the
 `FAILED both methods` line carries the underlying tmux error).
+
+Every `rebuttal_delivery` line also carries `flush` and `match`, the join key
+to the detection the delivery belongs to (#657): `flush` is the watcher's
+flush counter — the same number the `--json` detection record on stdout
+reports as `flush`, and the value `flushCount` reaches in `--diagnostics`
+once that detection is counted — and `match` is the index into that record's
+`matches` array (the same index its per-match `delivery` field uses). The
+failure `reason` exists only on the stderr event and the match only on the
+stdout record, and the two timestamps do not line up (the detection is
+stamped before the send loop, each delivery event at send time, up to 10 s
+later per attempt), so join on `flush` plus `match` rather than on ordering:
+with `--json` and `--log-format=json` together, a `failed` line's `reason`
+names exactly `matches[match]` of the detection record with the same `flush`
+— the match that lost its rebuttal.
 
 Pattern-set degradation has its own event: in `--mode=watch`, pluk loads the
 pattern set it classifies with, and a warning about that set is logged as a
