@@ -685,29 +685,23 @@ async function cmdWatch(positional: string[], flags: Record<string, string>): Pr
     verbose,
     logFormat,
     onDetection(detection: WatcherDetection) {
-      const sentPatterns = new Set(detection.sentRebuttals ?? []);
-      const failedPatterns = new Set(detection.failedRebuttals ?? []);
-
       if (jsonOutput) {
-        // Same decision order as the text footer below.
-        const deliveryOf = (m: WatcherDetection['matches'][number]): string => {
-          const pattern = m.excuse?.pattern ?? '';
-          if (sentPatterns.has(pattern)) return 'sent';
-          if (m.excuse?.source === 'project') return 'project-local';
-          if (m.confidence < REBUTTAL_SEND_CONFIDENCE_THRESHOLD) return 'low-confidence';
-          if (failedPatterns.has(pattern)) return 'failed';
-          return 'suppressed';
+        // The watcher's send loop stamps each match; map its outcome to the
+        // public label (cooldown/duplicate/empty all read as 'suppressed').
+        const deliveryOf = (i: number): string => {
+          const d = detection.deliveries?.[i];
+          return d === 'cooldown' || d === 'duplicate' || d === 'empty-rebuttal' || d === undefined ? 'suppressed' : d;
         };
         console.log(stringifyForTerminal({
           timestamp: detection.timestamp,
           session,
-          matches: detection.matches.map(m => ({
+          matches: detection.matches.map((m, i) => ({
             pattern: m.excuse?.pattern,
             category: m.excuse?.category,
             confidence: m.confidence,
             matchedText: m.matchedText,
             rebuttal: m.excuse?.rebuttal,
-            ...(rebuttalMode === 'send' ? { delivery: deliveryOf(m) } : {}),
+            ...(rebuttalMode === 'send' ? { delivery: deliveryOf(i) } : {}),
           })),
           ...(detection.sentRebuttals ? { sentRebuttals: detection.sentRebuttals } : {}),
           ...(detection.failedRebuttals ? { failedRebuttals: detection.failedRebuttals } : {}),
@@ -715,22 +709,21 @@ async function cmdWatch(positional: string[], flags: Record<string, string>): Pr
         return;
       }
 
-      for (const match of detection.matches) {
+      for (const [i, match] of detection.matches.entries()) {
         if (!match.excuse) continue;
         const category = CATEGORY_LABELS[match.excuse.category];
         console.log(`${ANSI_RED}⚠${ANSI_RESET} ${colorConfidence(match.confidence)} ${ANSI_BOLD}${category}${ANSI_RESET} — "${sanitizeForTerminal(match.matchedText)}"${provenanceTag(match.excuse)}`);
         console.log(`  ${ANSI_DIM}Rebuttal:${ANSI_RESET} ${sanitizeForTerminal(match.excuse.rebuttal)}`);
 
         if (rebuttalMode === 'send') {
-          if (sentPatterns.has(match.excuse.pattern)) {
+          const delivery = detection.deliveries?.[i];
+          if (delivery === 'sent') {
             console.log(`  ${ANSI_GREEN}→ Sent rebuttal to ${session}${ANSI_RESET}`);
-          } else if (match.excuse.source === 'project') {
-            // Same skip order as the watcher's send loop, so the footer names
-            // the reason it actually skipped instead of always "cooldown".
+          } else if (delivery === 'project-local') {
             console.log(`  ${ANSI_DIM}→ Detection only (project-local excuse, never auto-sent)${ANSI_RESET}`);
-          } else if (match.confidence < REBUTTAL_SEND_CONFIDENCE_THRESHOLD) {
+          } else if (delivery === 'low-confidence') {
             console.log(`  ${ANSI_DIM}→ Detection only (confidence below ${Math.round(REBUTTAL_SEND_CONFIDENCE_THRESHOLD * 100)}%)${ANSI_RESET}`);
-          } else if (failedPatterns.has(match.excuse.pattern)) {
+          } else if (delivery === 'failed') {
             console.log(`  ${ANSI_RED}→ Rebuttal delivery failed${ANSI_RESET}`);
           } else {
             console.log(`  ${ANSI_DIM}→ Rebuttal suppressed (cooldown/dedup)${ANSI_RESET}`);
