@@ -174,10 +174,13 @@ to override pluk's CLI pattern directory (applies only with `--mode=watch`;
 `--mode=subscribe`; `--cli` is accepted there without a warning). A pluk-send failure that falls
 back to tmux is always logged as one line; add `--log-format=json` to emit
 bounded JSON lines (`rationguard_event`, `event`, `level`, `session`,
-`delivery`, `timestamp`) on stderr instead; `level` is `info` for a delivered
+`delivery`, `flush`, `match`, `timestamp`) on stderr instead; `level` is `info` for a delivered
 rebuttal and `warn` for a lost one, and a `failed` delivery also carries a
 `reason` (`tmux_not_found`, `session_not_found`, `tmux_error`, `timeout` or
-`control_socket`). A session with a pluk control socket never falls back to
+`control_socket`). `flush` and `match` join each line to the `--json`
+detection record of the same flush on stdout (`flush` is that record's
+`flush` field, `match` the index into its `matches`), so a failure `reason`
+names the exact match that lost its rebuttal. A session with a pluk control socket never falls back to
 tmux. This needs 0.17.0: on 0.16.0 and earlier a tmux
 session of the same name can receive the rebuttal plus Enter, see
 [the watch runbook](runbooks/watch-session-degraded.md#0160-and-earlier).
@@ -238,7 +241,8 @@ rationguard watch my-agent --rebuttal=send
 
 # JSON output for dashboards (with --rebuttal=send each match carries `delivery`:
 # sent | failed | suppressed | project-local | low-confidence, and the line carries
-# `sentRebuttals` / `failedRebuttals` when present)
+# `sentRebuttals` / `failedRebuttals` when present; every line also carries `flush`,
+# the id its rebuttal_delivery stderr events share under --log-format=json)
 rationguard watch my-agent --json
 
 # Classify stdin through pluk's pattern matcher instead of tailing the JSONL log

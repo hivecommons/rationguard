@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file.
 
 ## Unreleased
 
+### Added
+
+- `watch` detections and `rebuttal_delivery` events now share a join key: the `--json` detection record on stdout carries `flush` (the watcher's flush counter — the value `flushCount` reaches in `--diagnostics` once that detection is counted), and each `rebuttal_delivery` stderr event under `--log-format=json` carries the same `flush` plus `match`, the index into that record's `matches` array. The failure `reason` exists only on the stderr event and the match only on the stdout record, and their timestamps do not line up (the detection is stamped before the send loop, each delivery event at send time, up to 10 s later per attempt), so attributing a reason to a match previously meant order-matching two streams with different clocks — guessable with one failed match, ambiguous with several in one detection or two detections flushed close together. Operators and postmortems can now join a `failed` reason to the exact match in the exact detection; the watch runbook documents the join (#657).
+
 ### Changed
 
 - `watch` now renders the JSON delivery label and text footer from a per-match `deliveries` outcome stamped by the watcher send loop, instead of re-deriving the skip order in `cmdWatch` (#645).
