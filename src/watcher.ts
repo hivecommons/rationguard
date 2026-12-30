@@ -1,8 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join, sep } from 'node:path';
 import { check } from './checker.js';
 import { recordSightingIfEligible, REBUTTAL_SEND_CONFIDENCE_THRESHOLD } from './learner.js';
 import { logEvent } from './diagnostics.js';
@@ -103,19 +103,21 @@ export function resolvePlukSendBin(): string {
   try {
     const require = createRequire(import.meta.url);
     const pkgJsonPath = require.resolve('@hivecommons/pluk/package.json');
-    // Prefer the bin pluk's own manifest declares: it lives inside the package
-    // directory, so it is correct in hoisted, nested and pnpm layouts alike.
+    // Every pluk bin (pluk, pluk-send, …) is one dist/cli.js that picks its
+    // subcommand from the basename it is invoked as, so the path returned
+    // here must itself be *named* pluk-send — a .bin link — never the
+    // manifest's bin target invoked directly: named cli.js, the same file
+    // reads the first --flag as a subcommand and exits on usage. Walk up
+    // from pluk's package directory while it stays inside a node_modules
+    // tree, probing each level's .bin: a hoisted npm install links
+    // pluk-send three directories up, and pnpm, which hides the package
+    // under .pnpm, still links node_modules/.bin/pluk-send at the root of
+    // the install (#679).
     reason = 'no_bin_found';
-    const manifest = JSON.parse(readFileSync(pkgJsonPath, 'utf8')) as { bin?: unknown };
-    const bin = manifest.bin;
-    const rel = typeof bin === 'object' && bin !== null ? (bin as Record<string, unknown>)['pluk-send'] : undefined;
-    if (typeof rel === 'string' && rel) {
-      const manifestBin = join(dirname(pkgJsonPath), rel);
-      if (existsSync(manifestBin)) return manifestBin;
+    for (let dir = dirname(pkgJsonPath); dir.split(sep).includes('node_modules'); dir = dirname(dir)) {
+      const binPath = join(dir, '.bin', 'pluk-send');
+      if (existsSync(binPath)) return binPath;
     }
-    const nodeModulesDir = dirname(dirname(dirname(pkgJsonPath)));
-    const binPath = join(nodeModulesDir, '.bin', 'pluk-send');
-    if (existsSync(binPath)) return binPath;
   } catch {
     // @hivecommons/pluk isn't resolvable from here (e.g. an unusual install
     // layout) — fall back to whatever pluk-send is first on PATH.

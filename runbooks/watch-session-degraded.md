@@ -203,7 +203,14 @@ event, so there check that the watcher process is still running.
   applicable to control-socket sessions, see `control_socket` above).
 - Confirm `pluk-send` resolves: rationguard prefers the copy bundled with its
   `@hivecommons/pluk` dependency, then falls back to `pluk-send` on `PATH`.
-  `npm ls @hivecommons/pluk -g` shows which version is installed.
+  `npm ls @hivecommons/pluk -g` shows which version is installed. Under
+  `--log-format=json` the fallback is not silent: the first resolution that
+  has to take it logs one `pluk_send_path_fallback` warn event with a
+  bounded `reason` — `pluk_unresolvable` when `@hivecommons/pluk` itself
+  cannot be resolved from the watcher, `no_bin_found` when it can but no
+  `.bin/pluk-send` link is reachable in the install. A PATH copy taken here
+  can be a different version than the pinned dependency and is the usual
+  suspect for flag errors in the delivery failures above.
 - If a recent upgrade coincides with the onset, treat it as a bad release and
   follow `release-rollback.md` (pin the last known-good version).
 
