@@ -355,6 +355,7 @@ export function watchFailureReason(err: unknown): WatchFailureReason {
 }
 
 export class Watcher extends EventEmitter {
+  /** Current excuse set. The constructor loads it once for the startup log; `flushBuffer` re-reads the stores on every flush (same freshness contract as the one-shot commands), so this is always the set the next flush matches against. */
   private excuses: Excuse[];
   private opts: WatcherOptions;
   private buffer: string[] = [];
@@ -500,6 +501,17 @@ export class Watcher extends EventEmitter {
 
   private flushBuffer(): void {
     if (this.buffer.length === 0) return;
+
+    // Re-read the stores on every flush so a running watcher has the same
+    // freshness contract as the one-shot commands (check/hook/prompt load the
+    // full set per invocation): a pattern promoted by `rationguard add`, or a
+    // hand-edited custom or project-local excuse, is detected by the next
+    // flush instead of only by watchers started after the change (#675).
+    // Flushes are bounded to >= RAW_OUTPUT_FLUSH_MS apart and getAllExcuses()
+    // parses two small JSON files, so a plain per-flush reload stays cheap.
+    // Project-local entries stay detection-only: getAllExcuses re-applies the
+    // `source` tag on every load.
+    this.excuses = getAllExcuses();
 
     this.flushCount++;
     this.stats_.flushCount++;

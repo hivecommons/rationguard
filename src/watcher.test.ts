@@ -888,6 +888,29 @@ describe('custom excuse loading', () => {
     assert.strictEqual(bySource.get('frobnicate project excuse'), 'project');
     assert.strictEqual(bySource.get('no work found'), undefined);
   });
+
+  it('re-reads the stores on every flush, so excuses written after construction are detected (#675)', () => {
+    const { watcher, detections } = makeWatcher();
+    const w = internals(watcher);
+    w.handleEvent(rawOutput('test-session', 'frobnicate late user excuse then frobnicate late project excuse'));
+    w.handleEvent(stateChange('test-session', 'working', 'idle'));
+    assert.strictEqual(detections.length, 0, 'text is clean before the excuses exist');
+
+    writeUserExcuses([
+      { pattern: 'frobnicate late user excuse', rebuttal: 'user rebuttal', category: 'deferral', keywords: ['frobnicate late user'] },
+    ]);
+    writeProjectExcuses([
+      { pattern: 'frobnicate late project excuse', rebuttal: 'project rebuttal', category: 'deferral', keywords: ['frobnicate late project'] },
+    ]);
+    w.handleEvent(rawOutput('test-session', 'frobnicate late user excuse then frobnicate late project excuse'));
+    w.handleEvent(stateChange('test-session', 'working', 'idle'));
+    watcher.stop();
+
+    assert.strictEqual(detections.length, 1, 'the flush after the write must match the new excuses');
+    const bySource = new Map(detections[0].matches.map(m => [m.excuse?.pattern, m.excuse?.source]));
+    assert.strictEqual(bySource.get('frobnicate late user excuse'), 'user');
+    assert.strictEqual(bySource.get('frobnicate late project excuse'), 'project');
+  });
 });
 
 describe('rebuttal delivery fallback', () => {
