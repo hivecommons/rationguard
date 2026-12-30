@@ -1889,7 +1889,12 @@ describe('watch (live subscribe)', () => {
   });
 
   it('--diagnostics writes the final summary when stdin closes in --mode=watch', () => {
-    const res = run(['watch', 'watch-diag-eof', '--mode=watch', '--diagnostics'], 'This is too complex to fix right now\n');
+    // Two timers otherwise hold the EOF exit open in wall-clock time: the
+    // watcher's 2s raw-output flush (in --mode=watch the process ends via
+    // beforeExit, which waits for the pending flush) and pluk's 3s EOF
+    // state-flush keep-alive, which re-refs its timer on stdin close. Both
+    // have test hooks, so the test runs at its spawn floor instead of ~3s.
+    const res = run(['watch', 'watch-diag-eof', '--mode=watch', '--diagnostics'], 'This is too complex to fix right now\n', { RATIONGUARD_RAW_OUTPUT_FLUSH_MS: '50', PLUK_STATE_FLUSH_MS: '50' });
     assert.strictEqual(res.status, 0, res.stderr);
 
     const diag = res.stderr.split('\n')
@@ -2445,7 +2450,7 @@ describe('watch (live stdin classification)', () => {
     const session = 'watch-stdin';
     const child = spawn(process.execPath, [CLI, 'watch', session, '--mode=watch', '--cli=claude'], {
       cwd: projectDir,
-      env: { ...process.env, HOME: homeDir },
+      env: { ...process.env, HOME: homeDir, RATIONGUARD_RAW_OUTPUT_FLUSH_MS: '50' },
       stdio: ['pipe', 'pipe', 'pipe'],
     });
     let stdout = '';
@@ -2453,8 +2458,9 @@ describe('watch (live stdin classification)', () => {
     child.stdout!.on('data', (d: Buffer) => { stdout += d.toString(); });
     child.stderr!.on('data', (d: Buffer) => { stderr += d.toString(); });
 
-    // Detections flush on the watcher's 2s raw-output timer, so keep writing
-    // the excuse line until the subprocess reports it (or give up after ~10s).
+    // Detections flush on the watcher's raw-output timer, shortened to 50ms
+    // by the flush hook, so keep writing the excuse line until the subprocess
+    // reports it (or give up after ~10s).
     for (let i = 0; i < 40 && !stdout.includes('Rebuttal:'); i++) {
       child.stdin!.write('no work found\n');
       await sleep(250);
