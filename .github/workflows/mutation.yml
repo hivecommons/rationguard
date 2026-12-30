@@ -58,7 +58,7 @@ jobs:
         # matrix unchanged.
         include:
           - shard: cli
-            files: src/cli.ts
+            files: src/cli.ts,src/cli_records.ts,src/cli_session.ts
           - shard: learner
             files: src/learner.ts,src/storelock.ts,src/excuses.ts
           - shard: watch
