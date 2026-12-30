@@ -16,6 +16,12 @@ const LEVEL = { none: 0, read: 1, write: 2 };
 // to read (or omitting a scope) remains safe; adding an unreviewed scope or
 // raising a scope above its reviewed ceiling fails the gate.
 const ALLOWLIST = {
+  'ai-credit-check.yml': {
+    workflow: {},
+    jobs: {
+      'ai-credit': { contents: 'read' },
+    },
+  },
   'add-help-wanted.yml': {
     workflow: { issues: 'write' },
   },
