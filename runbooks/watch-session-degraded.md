@@ -133,8 +133,10 @@ logs, then see "Delivery failing"). A `failed` line also carries a bounded
 `reason`: `tmux_not_found` (tmux is not installed or not on `PATH`),
 `session_not_found` (the tmux session or server is gone), `timeout`
 (`pluk-send` or tmux did not return within 10s, or `pluk-send` hit its own
-inner 5 s tmux limit and exited naming `ETIMEDOUT` on stderr; a `pluk-send`
-timeout is not retried through tmux, because the text may already be typed,
+inner 5 s tmux limit and gave up — reported as exit code 75, or as exit 1
+naming `ETIMEDOUT` on stderr on pluk versions without the exit code; a
+`pluk-send` timeout is not retried through tmux, because the text may
+already be typed,
 so check the pane and whether the tmux server is hung), `control_socket`
 (`pluk-send` failed and the run dir has a control socket for the session, so
 the tmux fallback was skipped to avoid typing into an unrelated tmux session
