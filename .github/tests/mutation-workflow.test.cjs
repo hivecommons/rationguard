@@ -300,6 +300,8 @@ test('score job records the whole-tree score of a complete nightly', () => {
 
   const record = job.split(/\n(?= {6}- )/).find(s => /test:mutation:whole-tree/.test(s));
   assert.ok(record, 'score job must run the whole-tree npm script');
+  assert.match(record, /shards\/\*\/mutation\.json/, 'a shard artifact zips the contents of reports/mutation, so mutation.json sits at its root: shards/<artifact>/mutation.json');
+  assert.doesNotMatch(record, /shards\/\*\/reports\//, 'the shard artifact has no reports/mutation prefix; that glob matches nothing');
   assert.match(record, /tee -a "\$GITHUB_STEP_SUMMARY"/, 'the whole-tree score must land in the run summary, where consecutive nightlies are compared');
 
   const script = PKG.scripts['test:mutation:whole-tree'];

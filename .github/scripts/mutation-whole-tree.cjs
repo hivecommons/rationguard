@@ -35,7 +35,7 @@ function fmt(value) {
   return value === null ? 'n/a' : `${value.toFixed(2)}%`;
 }
 
-// `mutation-report-<shard>/reports/mutation/mutation.json` (the download path
+// `mutation-report-<shard>/mutation.json` (the download path
 // of a shard artifact) labels the row by shard; any other path labels itself.
 function shardLabel(path) {
   const m = /mutation-report-([^/]+)\//.exec(String(path).replaceAll('\\', '/'));

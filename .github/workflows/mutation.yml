@@ -224,4 +224,4 @@ jobs:
       - name: Record whole-tree score
         run: |
           set -euo pipefail
-          npm run --silent test:mutation:whole-tree -- shards/*/reports/mutation/mutation.json | tee -a "$GITHUB_STEP_SUMMARY"
+          npm run --silent test:mutation:whole-tree -- shards/*/mutation.json | tee -a "$GITHUB_STEP_SUMMARY"
