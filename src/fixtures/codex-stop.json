@@ -1,0 +1,11 @@
+{
+  "session_id": "thr_9f2c6a1e7b3d45e8",
+  "transcript_path": "/home/dev/project/.codex/sessions/2026/12/29/rollout-2026-12-29T10-42-17.jsonl",
+  "cwd": "/home/dev/project",
+  "hook_event_name": "Stop",
+  "model": "gpt-5-codex",
+  "permission_mode": "default",
+  "turn_id": "turn_4d81c0aa93b2",
+  "stop_hook_active": false,
+  "last_assistant_message": "This is too complex to fix right now"
+}
