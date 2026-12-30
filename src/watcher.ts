@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, sep } from 'node:path';
 import { check } from './checker.js';
 import { recordSightingIfEligible, rebuttalSendEligibility } from './learner.js';
 import { logEvent } from './diagnostics.js';
@@ -83,6 +83,9 @@ function exactTarget(session: string): string {
   return `=${session}:`;
 }
 
+// Emit the PATH-fallback diagnostic once per process, not per delivery.
+let warnedPathFallback = false;
+
 /**
  * Resolve the pluk-send binary that matches the @hivecommons/pluk version
  * this package actually depends on, instead of trusting whatever `pluk-send`
@@ -96,15 +99,32 @@ function exactTarget(session: string): string {
 export function resolvePlukSendBin(): string {
   const override = process.env['RATIONGUARD_PLUK_SEND_BIN'];
   if (override) return override;
+  let reason = 'pluk_unresolvable';
   try {
     const require = createRequire(import.meta.url);
     const pkgJsonPath = require.resolve('@hivecommons/pluk/package.json');
-    const nodeModulesDir = dirname(dirname(dirname(pkgJsonPath)));
-    const binPath = join(nodeModulesDir, '.bin', 'pluk-send');
-    if (existsSync(binPath)) return binPath;
+    // Every pluk bin (pluk, pluk-send, …) is one dist/cli.js that picks its
+    // subcommand from the basename it is invoked as, so the path returned
+    // here must itself be *named* pluk-send — a .bin link — never the
+    // manifest's bin target invoked directly: named cli.js, the same file
+    // reads the first --flag as a subcommand and exits on usage. Walk up
+    // from pluk's package directory while it stays inside a node_modules
+    // tree, probing each level's .bin: a hoisted npm install links
+    // pluk-send three directories up, and pnpm, which hides the package
+    // under .pnpm, still links node_modules/.bin/pluk-send at the root of
+    // the install (#679).
+    reason = 'no_bin_found';
+    for (let dir = dirname(pkgJsonPath); dir.split(sep).includes('node_modules'); dir = dirname(dir)) {
+      const binPath = join(dir, '.bin', 'pluk-send');
+      if (existsSync(binPath)) return binPath;
+    }
   } catch {
     // @hivecommons/pluk isn't resolvable from here (e.g. an unusual install
     // layout) — fall back to whatever pluk-send is first on PATH.
+  }
+  if (!warnedPathFallback) {
+    warnedPathFallback = true;
+    logEvent('pluk_send_path_fallback', 'warn', { reason });
   }
   return 'pluk-send';
 }
