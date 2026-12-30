@@ -514,8 +514,19 @@ export class Watcher extends EventEmitter {
     const quietRemaining = POST_REBUTTAL_QUIET_MS - (Date.now() - this.lastRebuttalSentAt);
     if (!result.clean && quietRemaining > 0) {
       this.log(`flush #${this.flushCount}: ${result.matches.length} match(es) suppressed (post-rebuttal quiet period, ${Math.round(quietRemaining / 1000)}s remaining)`);
-      this.stats_.rebuttalSuppressed += result.matches.length;
-      this.stats_.rebuttalSuppressedQuietPeriod += result.matches.length;
+      // Same precedence as the send loop below: never-sendable matches
+      // (project-local, low confidence) keep their permanent counters so the
+      // quiet window cannot mask them (#643); the rest are transient.
+      for (const match of result.matches) {
+        this.stats_.rebuttalSuppressed++;
+        if (match.excuse?.source === 'project') {
+          this.stats_.rebuttalSuppressedProjectLocal++;
+        } else if (match.excuse && match.confidence < REBUTTAL_SEND_CONFIDENCE_THRESHOLD) {
+          this.stats_.rebuttalSuppressedLowConfidence++;
+        } else {
+          this.stats_.rebuttalSuppressedQuietPeriod++;
+        }
+      }
       return;
     }
 
