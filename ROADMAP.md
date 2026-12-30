@@ -17,6 +17,10 @@ Proposed, in verifiable terms. Items marked *enforced today* are already CI gate
 - **Release hygiene**: every release goes through the Auto Release / Publish workflows with a nonempty `CHANGELOG.md` section and npm provenance.
 - **Open correctness issues**: no open issue labelled as a detection false-negative or data-loss bug in the trusted store.
 
+### Adoption scope
+
+rationguard is Hive Commons-first tooling, published for transparency: it exists to supervise the agents this organization runs, and it is developed in the open so anyone can read, audit and reuse it. Community contributions are welcome — the excuse-pattern report and feature-request forms, Discord and the community meeting (see [CONTRIBUTING.md](CONTRIBUTING.md)) stay open to outside users — but external adoption is deliberately not a 1.0 exit criterion. The bar above measures engineering quality only, not audience, so 1.0 does not wait on adoption milestones (#670); until outside reports arrive, the default excuse set keeps growing from production observation inside this organization, which is the only empirical source it has had. If adoption beyond Hive Commons becomes real, this scope can be revisited and adoption-facing criteria added.
+
 ---
 
 ## Supported-CLI matrix
