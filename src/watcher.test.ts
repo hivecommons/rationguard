@@ -416,9 +416,13 @@ describe('resolvePlukSendBin', () => {
   // node_modules, which cannot be changed in-process: copy the compiled
   // module (and its relative imports) into a sandbox with a controlled
   // node_modules layout and resolve from there.
-  function resolveFromLayout(layout: 'no-pluk' | 'pluk-without-bin'): string {
+  function resolveFromLayout(layout: 'no-pluk' | 'pluk-without-bin' | 'pnpm' | 'pnpm-no-bin'): { stdout: string; stderr: string; root: string; realRoot: string } {
     const distDir = path.dirname(fileURLToPath(import.meta.url));
     const root = fs.mkdtempSync(path.join(os.tmpdir(), `rationguard-resolve-${layout}-`));
+    // Node realpaths module resolutions, so expectations must be built on the
+    // real root (the tmpdir can itself be a symlink, e.g. on macOS); capture
+    // it before the finally below removes the sandbox.
+    const realRoot = fs.realpathSync(root);
     try {
       const copyDir = path.join(root, 'dist');
       fs.mkdirSync(copyDir);
@@ -430,23 +434,57 @@ describe('resolvePlukSendBin', () => {
         fs.mkdirSync(pkgDir, { recursive: true });
         fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: '@hivecommons/pluk', version: '0.0.0' }));
       }
+      if (layout === 'pnpm' || layout === 'pnpm-no-bin') {
+        // pnpm-style: pluk lives deep under .pnpm, with no .bin three levels
+        // up; the pluk-send link sits in the root node_modules/.bin, pointing
+        // at the bin through the package's own node_modules/@hivecommons link.
+        const pkgDir = path.join(root, 'node_modules', '.pnpm', '@hivecommons+pluk@0.0.0', 'node_modules', '@hivecommons', 'pluk');
+        fs.mkdirSync(path.join(pkgDir, 'dist'), { recursive: true });
+        fs.writeFileSync(path.join(pkgDir, 'dist', 'cli.js'), '');
+        fs.writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: '@hivecommons/pluk', version: '0.0.0', bin: { 'pluk-send': 'dist/cli.js' } }));
+        const link = path.join(root, 'node_modules', '@hivecommons');
+        fs.mkdirSync(link, { recursive: true });
+        fs.symlinkSync(pkgDir, path.join(link, 'pluk'), 'dir');
+        if (layout === 'pnpm') {
+          const binDir = path.join(root, 'node_modules', '.bin');
+          fs.mkdirSync(binDir, { recursive: true });
+          fs.symlinkSync(path.join('..', '@hivecommons', 'pluk', 'dist', 'cli.js'), path.join(binDir, 'pluk-send'), 'file');
+        }
+      }
       const script = "import('./dist/watcher.js').then(m => process.stdout.write(m.resolvePlukSendBin()))";
       const env: NodeJS.ProcessEnv = { ...process.env, NODE_PATH: '' };
       delete env['RATIONGUARD_PLUK_SEND_BIN'];
       const res = spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd: root, env, encoding: 'utf8' });
       assert.strictEqual(res.status, 0, `child failed: ${res.stderr}`);
-      return res.stdout;
+      return { stdout: res.stdout, stderr: res.stderr, root, realRoot };
     } finally {
       fs.rmSync(root, { recursive: true, force: true });
     }
   }
 
   it('falls back to a bare pluk-send when @hivecommons/pluk is not resolvable', () => {
-    assert.strictEqual(resolveFromLayout('no-pluk'), 'pluk-send');
+    const r = resolveFromLayout('no-pluk');
+    assert.strictEqual(r.stdout, 'pluk-send');
+    assert.match(r.stderr, /"event":"pluk_send_path_fallback".*"reason":"pluk_unresolvable"/);
   });
 
-  it('falls back to a bare pluk-send when the resolved pluk has no .bin/pluk-send shim', () => {
-    assert.strictEqual(resolveFromLayout('pluk-without-bin'), 'pluk-send');
+  it('finds the .bin/pluk-send link at the root of a pnpm install, where no .bin sits three levels up', () => {
+    const r = resolveFromLayout('pnpm');
+    const expected = path.join(r.realRoot, 'node_modules', '.bin', 'pluk-send');
+    assert.strictEqual(r.stdout, expected, `got: ${r.stdout}`);
+    assert.strictEqual(r.stderr, '');
+  });
+
+  it('falls back to PATH, with a diagnostic, when a pnpm install has no .bin/pluk-send link', () => {
+    const r = resolveFromLayout('pnpm-no-bin');
+    assert.strictEqual(r.stdout, 'pluk-send');
+    assert.match(r.stderr, /"reason":"no_bin_found"/);
+  });
+
+  it('falls back to a bare pluk-send, with a diagnostic, when the resolved pluk has no .bin/pluk-send shim', () => {
+    const r = resolveFromLayout('pluk-without-bin');
+    assert.strictEqual(r.stdout, 'pluk-send');
+    assert.match(r.stderr, /"event":"pluk_send_path_fallback".*"reason":"no_bin_found"/);
   });
 });
 

@@ -20,7 +20,8 @@ const { readFileSync, readdirSync } = require('node:fs');
 const { join } = require('node:path');
 
 const repoRoot = join(__dirname, '../..');
-const CLI_SRC = readFileSync(join(repoRoot, 'src/cli.ts'), 'utf8');
+// The CLI is split across cli.ts, cli_records.ts and cli_session.ts (#668).
+const CLI_SRC = ['cli.ts', 'cli_records.ts', 'cli_session.ts'].map(f => readFileSync(join(repoRoot, 'src', f), 'utf8')).join('\n');
 const FLAGS_SRC = readFileSync(join(repoRoot, 'src/flags.ts'), 'utf8');
 
 // Every markdown file an operator or contributor is pointed at.
