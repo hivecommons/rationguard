@@ -443,7 +443,7 @@ Outputs a markdown table by default (or a YAML block with `--format=yaml`; `--fo
 
 ## Auto-Learning
 
-rationguard learns new excuse patterns from your agents over time.
+rationguard counts excuse patterns it sees and learns new ones from repeated sightings. Detections only count; promotion into a custom excuse is always an explicit `rationguard add`.
 
 ```bash
 # Record a new excuse
@@ -451,13 +451,13 @@ rationguard add "synergizing the deliverables" \
   --category=false-completion \
   --rebuttal="That is not an action. State what you actually did."
 
-# After 3 sightings, auto-promotes to a custom excuse
+# List recorded sightings with their n/3 counts
 rationguard sightings
 ```
 
-`rationguard add` and `rationguard sightings` always use the trusted per-user `~/.rationguard/` store. `add` records sightings in `~/.rationguard/sightings.json`; after 3 sightings of the same pattern, it promotes the pattern into `~/.rationguard/custom-excuses.json`. `sightings` lists the recorded sightings.
+`rationguard add` and `rationguard sightings` always use the trusted per-user `~/.rationguard/` store. `add` records sightings in `~/.rationguard/sightings.json` and is the only command that promotes: when a pattern's total sighting count reaches 3, `add` promotes the pattern into `~/.rationguard/custom-excuses.json`. `sightings` lists the recorded sightings.
 
-Auto-learning from `check` and `watch` is best-effort: if `~/.rationguard/` cannot be written (read-only HOME, permission denied), detection and rebuttals still work and the sighting is skipped silently. See `runbooks/learned-excuses-store.md` to diagnose a store that stops accumulating sightings.
+Detections from `check`, `hook` and `watch` are count-only: they increment the same sighting counts in `~/.rationguard/sightings.json`, but they never promote a pattern — a sighting accumulated from detections can show `3/3` in `rationguard sightings` and still waits for an explicit `rationguard add` before the pattern reaches `custom-excuses.json`, gains a sendable rebuttal, or appears in `rationguard prompt` output. Recording is best-effort: if `~/.rationguard/` cannot be written (read-only HOME, permission denied), detection and rebuttals still work and the sighting is skipped silently. See `runbooks/learned-excuses-store.md` to diagnose a store that stops accumulating sightings.
 
 A project-local `./.rationguard/custom-excuses.json` is read-only to the CLI and untrusted: its excuses are used for detection/display, but their rebuttals are never auto-sent and matches on them never count toward auto-promotion.
 

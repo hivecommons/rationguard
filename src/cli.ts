@@ -129,8 +129,10 @@ ${ANSI_BOLD}REAL-TIME DETECTION${ANSI_RESET}
 ${ANSI_BOLD}AUTO-LEARNING${ANSI_RESET}
 
   When ${ANSI_CYAN}rationguard check${ANSI_RESET} finds no match but the text looks like an excuse,
-  use ${ANSI_CYAN}rationguard add${ANSI_RESET} to record a sighting. After ${ANSI_BOLD}3 sightings${ANSI_RESET} of the
-  same pattern, it auto-promotes to a custom excuse in ~/.rationguard/custom-excuses.json.
+  use ${ANSI_CYAN}rationguard add${ANSI_RESET} to record a sighting. Sightings recorded by check, hook
+  and watch are count-only: they never promote. Only ${ANSI_CYAN}rationguard add${ANSI_RESET} promotes —
+  when a pattern's total sighting count (detections included) reaches ${ANSI_BOLD}3${ANSI_RESET}, it promotes
+  the pattern to a custom excuse in ~/.rationguard/custom-excuses.json.
 
 ${ANSI_BOLD}MODES${ANSI_RESET}
 
