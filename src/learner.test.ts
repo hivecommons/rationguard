@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { recordSighting, recordSightingIfEligible, loadCustomExcuses, listSightings, withStoreLock, reclaimStaleLock, releaseOwnLock, AUTO_LEARN_CONFIDENCE_THRESHOLD } from './learner.js';
+import { recordSighting, recordSightingIfEligible, rebuttalSendEligibility, loadCustomExcuses, listSightings, withStoreLock, reclaimStaleLock, releaseOwnLock, AUTO_LEARN_CONFIDENCE_THRESHOLD, REBUTTAL_SEND_CONFIDENCE_THRESHOLD } from './learner.js';
 import { check } from './checker.js';
 import type { Excuse, MatchResult, SightingRecordFailedEvent } from './types.js';
 
@@ -1451,6 +1451,60 @@ describe('recordSightingIfEligible', () => {
     recordSightingIfEligible(makeMatch({ confidence: 1 }));
     assert.ok(!fs.existsSync(path.join(process.cwd(), '.rationguard')));
     assert.deepStrictEqual(listSightings(), []);
+  });
+});
+
+describe('rebuttalSendEligibility', () => {
+  // The gate both send surfaces (`watch --rebuttal=send`'s send loop and the
+  // Stop/AfterAgent `hook`'s challenge filter) route through, so the send rule
+  // cannot drift between them. These tests pin the rule itself; watcher.test.ts
+  // and cli.test.ts pin each surface's mapping of it onto counters, labels and
+  // the challenge decision.
+  function makeMatch(overrides: Partial<MatchResult> = {}, excuse: Partial<Excuse> | null = {}): MatchResult {
+    const base: Excuse = {
+      pattern: 'out of scope',
+      rebuttal: 'Scope is what the task says it is.',
+      category: 'deferral',
+      keywords: ['out', 'scope'],
+      source: 'user',
+    };
+    return {
+      matched: true,
+      excuse: excuse === null ? null : { ...base, ...excuse },
+      confidence: REBUTTAL_SEND_CONFIDENCE_THRESHOLD,
+      matchedText: "that's out of scope for this PR",
+      ...overrides,
+    };
+  }
+
+  it('marks a trusted match at the threshold eligible', () => {
+    assert.strictEqual(rebuttalSendEligibility(makeMatch()), 'eligible');
+  });
+
+  it('marks a builtin excuse (source undefined) eligible', () => {
+    assert.strictEqual(rebuttalSendEligibility(makeMatch({}, { source: undefined })), 'eligible');
+  });
+
+  it('drops a match below the send floor to low-confidence', () => {
+    assert.strictEqual(
+      rebuttalSendEligibility(makeMatch({ confidence: REBUTTAL_SEND_CONFIDENCE_THRESHOLD - 0.01 })),
+      'low-confidence',
+    );
+  });
+
+  it('never sends a project-local (untrusted) excuse, even at full confidence', () => {
+    assert.strictEqual(rebuttalSendEligibility(makeMatch({ confidence: 1 }, { source: 'project' })), 'project-local');
+  });
+
+  it('checks the project-local source before the confidence floor', () => {
+    assert.strictEqual(
+      rebuttalSendEligibility(makeMatch({ confidence: 0 }, { source: 'project' })),
+      'project-local',
+    );
+  });
+
+  it('fails closed on a match with no excuse', () => {
+    assert.strictEqual(rebuttalSendEligibility(makeMatch({ matched: false, confidence: 0, matchedText: '' }, null)), 'no-excuse');
   });
 });
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { check, generatePromptBlock } from './checker.js';
-import { recordSighting, recordSightingIfEligible, listSightings, AUTO_LEARN_CONFIDENCE_THRESHOLD, REBUTTAL_SEND_CONFIDENCE_THRESHOLD } from './learner.js';
+import { recordSighting, recordSightingIfEligible, rebuttalSendEligibility, listSightings, AUTO_LEARN_CONFIDENCE_THRESHOLD, REBUTTAL_SEND_CONFIDENCE_THRESHOLD } from './learner.js';
 import { getAllExcuses } from './excuses.js';
 import { CATEGORY_LABELS } from './types.js';
 import type { ExcuseCategory, Excuse, RationguardEvent, SightingRecordFailedEvent } from './types.js';
@@ -247,10 +247,12 @@ async function cmdCheck(positional: string[], flags: Record<string, string>): Pr
 // The Stop/AfterAgent hook entry point (Claude Code `Stop`, Codex `Stop`,
 // Gemini CLI `AfterAgent`), shipped as a subcommand so the README recipe is
 // one settings entry instead of a copied bash script. The hook JSON is
-// read from stdin, and the same three guards `watch --rebuttal=send` applies
+// read from stdin, and the same guards `watch --rebuttal=send` applies
 // decide whether to challenge the response — one challenge per turn
-// (`stop_hook_active`), the REBUTTAL_SEND_CONFIDENCE_THRESHOLD floor, and no
-// project-local rebuttals. Qualifying rebuttals go to stderr and the exit
+// (`stop_hook_active`), and the never-send rule (no project-local rebuttals,
+// the REBUTTAL_SEND_CONFIDENCE_THRESHOLD floor), which both surfaces read
+// from the shared `rebuttalSendEligibility` gate in learner.ts so it cannot
+// drift between them. Qualifying rebuttals go to stderr and the exit
 // code is 2, which every supported CLI interprets as "keep the agent working
 // with stderr as feedback". Anything unreadable, unparsable or clean exits 0:
 // a hook error must never trap the agent in a loop, so the command fails open
@@ -289,8 +291,10 @@ async function cmdHook(positional: string[]): Promise<void> {
     recordSightingIfEligible(match);
   }
 
-  const challengeable = result.matches.filter(m =>
-    m.excuse !== null && m.excuse.source !== 'project' && m.confidence >= REBUTTAL_SEND_CONFIDENCE_THRESHOLD);
+  // The never-send rule (project-local source, confidence floor) is decided
+  // once in learner.ts and shared with the watcher's send loop — see
+  // rebuttalSendEligibility.
+  const challengeable = result.matches.filter(m => rebuttalSendEligibility(m) === 'eligible');
   if (challengeable.length === 0) return;
 
   for (const match of challengeable) {

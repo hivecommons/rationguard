@@ -567,3 +567,49 @@ export function recordSightingIfEligible(match: MatchResult, options?: RecordSig
     options?.onEvent?.({ event: 'sighting_record_failed', reason: typeof code === 'string' ? code : 'error' });
   }
 }
+
+/**
+ * The outcome of the rebuttal send-eligibility gate, naming the reason a
+ * match is not sendable so callers can map it to their own counters and
+ * labels without re-deriving it.
+ */
+export type RebuttalSendEligibility = 'eligible' | 'project-local' | 'low-confidence' | 'no-excuse';
+
+/**
+ * The single gate deciding whether a detected match may push a rebuttal back
+ * at the agent session. Both send surfaces — `watch --rebuttal=send`'s send
+ * loop (Watcher.flushBuffer) and the Stop/AfterAgent `hook`'s challenge
+ * filter — call this instead of re-spelling the source-trust and
+ * confidence-floor checks, so the send rule can't drift between them. This
+ * is the send-side twin of `recordSightingIfEligible`: same shape, for the
+ * rule whose violation is the dangerous one (a rebuttal typed into an agent
+ * session the watcher would have refused to send, or the reverse).
+ *
+ * Returns:
+ *  - `'eligible'` — trusted excuse source at or above
+ *    `REBUTTAL_SEND_CONFIDENCE_THRESHOLD`: the caller may send the rebuttal
+ *    (subject to its own transient suppressions).
+ *  - `'project-local'` — the excuse comes from the (potentially untrusted)
+ *    project working directory: detection and logging only, its rebuttal must
+ *    never be auto-typed into an agent session (see `source` on `Excuse`).
+ *    Checked before the confidence floor, so a project-local match below the
+ *    floor counts as project-local.
+ *  - `'low-confidence'` — below the send floor: still reported, never
+ *    auto-sent.
+ *  - `'no-excuse'` — a match with no excuse attached is never sendable.
+ *    `check()` only produces matches with an excuse; this arm exists so the
+ *    gate is total over `MatchResult` and a future producer of excuse-less
+ *    matches fails closed here rather than at a dereference.
+ *
+ * Transient suppressions — the post-rebuttal quiet period, per-pattern
+ * cooldown, duplicate rebuttal text and an empty rebuttal — are deliberately
+ * NOT part of this rule: the Stop hook omits them by challenging at most once
+ * per turn (`stop_hook_active`), and the watcher applies them after
+ * eligibility in its send loop.
+ */
+export function rebuttalSendEligibility(match: MatchResult): RebuttalSendEligibility {
+  if (!match.excuse) return 'no-excuse';
+  if (match.excuse.source === 'project') return 'project-local';
+  if (match.confidence < REBUTTAL_SEND_CONFIDENCE_THRESHOLD) return 'low-confidence';
+  return 'eligible';
+}
