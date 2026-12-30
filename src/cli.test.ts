@@ -143,6 +143,20 @@ describe('help', () => {
     }
   });
 
+  // #662: the flag's claude default was documented nowhere while every
+  // neighbouring flag's default was, so omitting --cli silently selected
+  // claude's pattern set in --mode=watch.
+  it('--cli help lines state the claude default', () => {
+    const out = stripAnsi(run(['help']).stdout);
+    // The flag-documentation lines only, not the example invocations elsewhere
+    // in the help text that also pass --cli=claude.
+    const cliLines = out.split('\n').filter(l => /^\s+--cli=claude\s+CLI type/.test(l));
+    assert.strictEqual(cliLines.length, 2, 'expected --cli help lines for attach and watch');
+    for (const line of cliLines) {
+      assert.match(line, /CLI type \([^)]+\) — default claude$/, `help line must state the default: ${line}`);
+    }
+  });
+
   // #216 fixed attach --cli-args/--run-dir being parsed but never documented.
   // Derive both sets mechanically so the next flag added to one side without
   // the other fails here instead of shipping silently.
