@@ -451,13 +451,13 @@ rationguard add "synergizing the deliverables" \
   --category=false-completion \
   --rebuttal="That is not an action. State what you actually did."
 
-# After 3 sightings, auto-promotes to a custom excuse
+# Lists recorded sightings and their counts
 rationguard sightings
 ```
 
-`rationguard add` and `rationguard sightings` always use the trusted per-user `~/.rationguard/` store. `add` records sightings in `~/.rationguard/sightings.json`; after 3 sightings of the same pattern, it promotes the pattern into `~/.rationguard/custom-excuses.json`. `sightings` lists the recorded sightings.
+`rationguard add` and `rationguard sightings` always use the trusted per-user `~/.rationguard/` store. `add` records sightings in `~/.rationguard/sightings.json` and is the only command that promotes: when a pattern's total sighting count reaches 3, `add` promotes the pattern into `~/.rationguard/custom-excuses.json`. Sightings recorded automatically from `check`, `watch` and `hook` detections are count-only — they increment the count (shown by `sightings` as `3/3`), but they never promote, so a recurring detected excuse needs an explicit `rationguard add` to become a custom excuse. `sightings` lists the recorded sightings.
 
-Auto-learning from `check` and `watch` is best-effort: if `~/.rationguard/` cannot be written (read-only HOME, permission denied), detection and rebuttals still work and the sighting is skipped silently. See `runbooks/learned-excuses-store.md` to diagnose a store that stops accumulating sightings.
+Auto-learning from `check`, `watch` and `hook` is best-effort: if `~/.rationguard/` cannot be written (read-only HOME, permission denied), detection and rebuttals still work and the sighting is skipped silently. See `runbooks/learned-excuses-store.md` to diagnose a store that stops accumulating sightings.
 
 A project-local `./.rationguard/custom-excuses.json` is read-only to the CLI and untrusted: its excuses are used for detection/display, but their rebuttals are never auto-sent and matches on them never count toward auto-promotion.
 
