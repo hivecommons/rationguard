@@ -773,8 +773,13 @@ async function cmdWatch(positional: string[], flags: Record<string, string>): Pr
   try {
     await watcher.start();
   } catch (err) {
+    // A start() rejection is the fourth death path: converge on the same
+    // shutdown sequence as the error-event handler (final diagnostics line,
+    // footer, exit 1) instead of rethrowing into main()'s immediate exit.
+    process.exitCode = 1;
     reportFailure(err);
-    throw err;
+    console.error(`${ANSI_RED}Error:${ANSI_RESET} ${sanitizeForTerminal(err instanceof Error ? err.message : String(err))}`);
+    shutdown();
   }
 }
 

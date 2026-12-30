@@ -3220,6 +3220,27 @@ describe('watch runtime error forwarding', () => {
     assert.match(stripAnsi(res.stdout + res.stderr), /Stopped watching\./);
   });
 
+  it('runs the shutdown sequence when start() rejects', () => {
+    const cliUrl = new URL('./cli.js', import.meta.url).href;
+    const watcherUrl = new URL('./watcher.js', import.meta.url).href;
+    const res = runEval(`
+      process.argv = [process.argv[0], 'cli.js', 'watch', 'rej-sess', '--diagnostics=60'];
+      const { Watcher } = await import(${JSON.stringify(watcherUrl)});
+      Watcher.prototype.start = async function () {
+        throw new Error('EISDIR: illegal operation on a directory');
+      };
+      await import(${JSON.stringify(cliUrl)});
+    `);
+    assert.strictEqual(res.status, 1, `stdout: ${res.stdout} stderr: ${res.stderr}`);
+    assert.match(stripAnsi(res.stderr), /Error:.*EISDIR/);
+    const finals = res.stderr.split('\n')
+      .filter(l => l.startsWith('{'))
+      .map(l => JSON.parse(l) as Record<string, unknown>)
+      .filter(p => p['rationguard_diagnostics'] === 1 && p['final'] === true);
+    assert.strictEqual(finals.length, 1, `stderr: ${res.stderr}`);
+    assert.match(stripAnsi(res.stdout + res.stderr), /Stopped watching\./);
+  });
+
   it('keeps the error exit code when a signal stops the watcher', () => {
     const cliUrl = new URL('./cli.js', import.meta.url).href;
     const watcherUrl = new URL('./watcher.js', import.meta.url).href;
