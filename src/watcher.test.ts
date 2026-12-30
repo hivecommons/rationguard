@@ -1369,6 +1369,21 @@ describe('flush gating and rebuttal timing boundaries', () => {
     watcher.stop();
   });
 
+  it('keeps project-local matches in their own breakdown counter during the quiet period (#643)', () => {
+    writeProjectExcuses([
+      { pattern: 'quux project excuse', rebuttal: 'injected', category: 'deferral', keywords: ['quux project'] },
+    ]);
+    mock.timers.enable({ apis: ['Date'], now: NOW });
+    const { watcher } = makeWatcher({ rebuttal: 'send' });
+    const w = internals(watcher);
+    w.lastRebuttalSentAt = NOW - QUIET_MS + 1;
+    w.handleEvent(rawOutput('test-session', 'quux project excuse'));
+    w.handleEvent(stateChange('test-session', 'working', 'idle'));
+    assert.strictEqual(watcher.stats().matchCount, 0);
+    assertSuppressedOnly(watcher, 'rebuttalSuppressedProjectLocal', 1);
+    watcher.stop();
+  });
+
   it('ends the quiet period exactly 60s after the last rebuttal was sent', () => {
     mock.timers.enable({ apis: ['Date'], now: NOW });
     const { watcher, detections } = makeWatcher();

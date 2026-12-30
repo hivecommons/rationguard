@@ -499,8 +499,19 @@ export class Watcher extends EventEmitter {
     const quietRemaining = POST_REBUTTAL_QUIET_MS - (Date.now() - this.lastRebuttalSentAt);
     if (!result.clean && quietRemaining > 0) {
       this.log(`flush #${this.flushCount}: ${result.matches.length} match(es) suppressed (post-rebuttal quiet period, ${Math.round(quietRemaining / 1000)}s remaining)`);
-      this.stats_.rebuttalSuppressed += result.matches.length;
-      this.stats_.rebuttalSuppressedQuietPeriod += result.matches.length;
+      // Never-sendable matches keep their permanent breakdown counters, with
+      // the same precedence as the send loop below, so the transient quiet
+      // period cannot mask them (#643).
+      for (const match of result.matches) {
+        this.stats_.rebuttalSuppressed++;
+        if (match.excuse?.source === 'project') {
+          this.stats_.rebuttalSuppressedProjectLocal++;
+        } else if (match.excuse && match.confidence < REBUTTAL_SEND_CONFIDENCE_THRESHOLD) {
+          this.stats_.rebuttalSuppressedLowConfidence++;
+        } else {
+          this.stats_.rebuttalSuppressedQuietPeriod++;
+        }
+      }
       return;
     }
 
