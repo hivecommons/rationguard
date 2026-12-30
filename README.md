@@ -114,6 +114,8 @@ rationguard attach my-agent --cli=claude --no-raw
 
 `attach` also accepts:
 
+- `--cli=<cli>` — the CLI type to start, one of those listed under
+  [Prerequisites](#prerequisites); defaults to `claude` when omitted.
 - `--command=<path>` — override the CLI executable/command to launch, bypassing
   the default resolved from `--cli`.
 - `--no-raw` — don't include raw terminal bytes in the pluk event log (omits
@@ -174,7 +176,9 @@ environment variable (the flag takes precedence if both are set). Add
 `--verbose` to `watch` to print debug output, and `--patterns-dir=<path>`
 to override pluk's CLI pattern directory (applies only with `--mode=watch`;
 `--patterns-dir` is ignored, with a warning, in the default
-`--mode=subscribe`; `--cli` is accepted there without a warning). A pluk-send failure that falls
+`--mode=subscribe`; `--cli` is accepted there without a warning). `--cli=<cli>`
+selects which CLI's pattern set `--mode=watch` classifies with, and defaults to
+`claude` — name the CLI you are supervising whenever it is not `claude`. A pluk-send failure that falls
 back to tmux is always logged as one line; add `--log-format=json` to emit
 bounded JSON lines (`rationguard_event`, `event`, `level`, `session`,
 `delivery`, `flush`, `match`, `timestamp`) on stderr instead; `level` is `info` for a delivered
@@ -252,7 +256,7 @@ rationguard watch my-agent --json
 rationguard watch my-agent --mode=watch
 ```
 
-`--mode` accepts `subscribe` (default: tail the pluk JSONL log) or `watch` (classify stdin via pluk's `watch()`); any other value exits with an error.
+`--mode` accepts `subscribe` (default: tail the pluk JSONL log) or `watch` (classify stdin via pluk's `watch()`); any other value exits with an error. In `--mode=watch`, `--cli=<cli>` picks the CLI whose pattern set classifies the output (default `claude`, the same default `attach` launches); in `subscribe` mode `--cli` is inert for matching.
 
 ### Mode 2: Post-response detection
 
