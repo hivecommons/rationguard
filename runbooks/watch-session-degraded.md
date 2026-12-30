@@ -63,7 +63,8 @@ Everything above applies, and also:
 
 Restart (or start a second) watcher with diagnostics enabled; the JSON summary
 goes to stderr, never stdout. A last line with `final: true` is written when the
-watcher stops on a signal or, in `--mode=watch`, when stdin closes:
+watcher stops on a signal, on a watcher error (including a failed start, such as
+an unreadable session log) or, in `--mode=watch`, when stdin closes:
 
 ```sh
 rationguard watch <session> --diagnostics=30 --verbose
