@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
-import { COMMAND_FLAGS, KNOWN_FLAGS, parseFlags } from './flags.js';
+import { COMMAND_FLAGS, KNOWN_FLAGS, parseFlags, rejectUnsupportedFlags, type Command } from './flags.js';
 
 // End-to-end tests: run the compiled CLI as a subprocess with HOME and cwd
 // sandboxed so sightings/custom-excuse stores never touch real state.
@@ -3402,16 +3402,38 @@ describe('check --fail-on-match', () => {
       }
     });
 
-    for (const [command, allowed] of Object.entries(COMMAND_FLAGS)) {
+    // The full (command, flag) matrix runs in-process against
+    // rejectUnsupportedFlags: spawning the CLI per cell cost ~45ms each, ~7s
+    // per suite run and once per mutant under Stryker (#619). process.exit is
+    // stubbed to throw so the loop stops where the real exit would.
+    class ExitCalled extends Error {
+      constructor(readonly code: number | undefined) { super(`process.exit(${code})`); }
+    }
+    for (const [command, allowed] of Object.entries(COMMAND_FLAGS) as [Command, readonly string[]][]) {
       for (const flag of KNOWN_FLAGS) {
-        if (flag === 'help' || (allowed as readonly string[]).includes(flag)) continue;
-        it(`${command} rejects --${flag} instead of ignoring it`, () => {
-          const res = run([command, 'arg', `--${flag}${SAMPLE_VALUE[flag] ?? ''}`]);
-          assert.strictEqual(res.status, 1);
-          assert.strictEqual(stripAnsi(res.stderr), `Error: Unsupported flag --${flag} for ${command}. See rationguard --help.\n`);
-          assert.strictEqual(res.stdout, '');
+        if (flag === 'help' || allowed.includes(flag)) continue;
+        it(`${command} rejects --${flag} instead of ignoring it`, (t) => {
+          const { flags } = parseFlags([command, 'arg', `--${flag}${SAMPLE_VALUE[flag] ?? ''}`]);
+          const errors: string[] = [];
+          t.mock.method(console, 'error', (...a: unknown[]) => { errors.push(a.join(' ')); });
+          t.mock.method(process, 'exit', (code?: number) => { throw new ExitCalled(code); });
+          assert.throws(() => rejectUnsupportedFlags(command, flags), (err) => err instanceof ExitCalled && err.code === 1);
+          assert.deepStrictEqual(errors.map(stripAnsi), [`Error: Unsupported flag --${flag} for ${command}. See rationguard --help.`]);
         });
       }
+    }
+
+    // One end-to-end case per command pins the wiring in main() through the
+    // built CLI (and keeps the call site covered by subprocess V8 coverage).
+    for (const [command, allowed] of Object.entries(COMMAND_FLAGS) as [Command, readonly string[]][]) {
+      const flag = [...KNOWN_FLAGS].find((f) => f !== 'help' && !allowed.includes(f));
+      assert.ok(flag, `every command must reject at least one known flag (${command})`);
+      it(`${command} rejects --${flag} through the built CLI`, () => {
+        const res = run([command, 'arg', `--${flag}${SAMPLE_VALUE[flag] ?? ''}`]);
+        assert.strictEqual(res.status, 1);
+        assert.strictEqual(stripAnsi(res.stderr), `Error: Unsupported flag --${flag} for ${command}. See rationguard --help.\n`);
+        assert.strictEqual(res.stdout, '');
+      });
     }
 
     it('rejects the flag for the canonical command when the alias is used', () => {
