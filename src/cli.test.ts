@@ -3498,8 +3498,9 @@ describe('check --fail-on-match', () => {
 
   it('keeps KNOWN_FLAGS in sync with HELP and the flags read in cli.ts', (t) => {
     const src = fs.readFileSync(path.resolve(path.dirname(CLI), '..', 'src', 'cli.ts'), 'utf-8');
-    if (sourceIsInstrumented(src)) return t.skip(SKIP_UNDER_MUTATION);
     const flagsSrc = fs.readFileSync(path.resolve(path.dirname(CLI), '..', 'src', 'flags.ts'), 'utf-8');
+    // Shards instrument disjoint file sets: skip when either parsed file is instrumented.
+    if (sourceIsInstrumented(src) || sourceIsInstrumented(flagsSrc)) return t.skip(SKIP_UNDER_MUTATION);
     const known = new Set(
       [...(flagsSrc.match(/const KNOWN_FLAGS = new Set\(\[([^\]]*)\]/)?.[1] ?? '').matchAll(/'([^']+)'/g)].map((m) => m[1]),
     );
