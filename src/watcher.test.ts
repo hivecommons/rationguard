@@ -740,8 +740,24 @@ describe('rebuttal sending', () => {
   });
 
   it('allows a dotted session when rebuttals are only logged', () => {
-    const { watcher } = makeWatcher({ rebuttal: 'log', session: 'agent.0' });
+    // 'agent.0' is rejected in send mode (tmux would read it as window.pane),
+    // but log mode never delivers anything, so watching it must keep working
+    // end to end: the constructor accepts the name and detections still fire.
+    // Both delivery channels are stubbed so a regression that started sending
+    // would leave a trace in argsFile/tmuxArgsFile and fail the assertions.
+    process.env['PATH'] = tmuxBinDir;
+    process.env['RATIONGUARD_PLUK_SEND_BIN'] = fakePlukSend;
+    const { watcher, detections } = makeWatcher({ rebuttal: 'log', session: 'agent.0' });
+    const w = internals(watcher);
+    w.handleEvent(rawOutput('agent.0', 'no work found'));
+    w.handleEvent(stateChange('agent.0', 'working', 'idle'));
     watcher.stop();
+
+    assert.strictEqual(detections.length, 1);
+    assert.strictEqual(detections[0].event.session, 'agent.0');
+    assert.strictEqual(detections[0].sentRebuttals, undefined);
+    assert.ok(!fs.existsSync(argsFile), 'pluk-send must not be invoked in log mode');
+    assert.ok(!fs.existsSync(tmuxArgsFile), 'nothing may be typed into any tmux target');
   });
 
   it('logs instead of sending when rebuttal mode is not "send"', () => {
