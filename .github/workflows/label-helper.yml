@@ -11,4 +11,12 @@ permissions:
 
 jobs:
   label-helper:
+    # The reusable workflow applies labels (/help-wanted, /good-first-issue,
+    # /hacktober-fest) on the commenter's command without checking the
+    # commenter's permissions, so only commenters with an elevated
+    # author_association may start it (#632). Gate the whole job rather than
+    # only the label commands: the reusable workflow matches commands after
+    # trimming and lowercasing the body, and an expression-level body filter
+    # could not mirror that exactly, leaving a casing bypass open.
+    if: contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR", "CONTRIBUTOR"]'), github.event.comment.author_association)
     uses: hivecommons/infra/.github/workflows/reusable-label-helper.yml@1416d68a1fd5bd475b96c8ddfcffc8539bfa6b08 # main 2026-09-24
