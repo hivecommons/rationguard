@@ -1038,7 +1038,7 @@ describe('rebuttal delivery logging without --verbose', () => {
     const logs = runWithLogs({ logFormat: 'json' }, tmuxBinDir);
     const parsed = logs.map(l => JSON.parse(l) as Record<string, unknown>);
     assert.strictEqual(parsed.length, 1);
-    assert.deepStrictEqual(Object.keys(parsed[0]).sort(), ['delivery', 'event', 'level', 'rationguard_event', 'session', 'timestamp']);
+    assert.deepStrictEqual(Object.keys(parsed[0]).sort(), ['delivery', 'event', 'flush', 'level', 'match', 'rationguard_event', 'session', 'timestamp']);
     assert.strictEqual(parsed[0]['event'], 'rebuttal_delivery');
     assert.strictEqual(parsed[0]['session'], 'test-session');
     assert.strictEqual(parsed[0]['delivery'], 'tmux');
@@ -1054,10 +1054,53 @@ describe('rebuttal delivery logging without --verbose', () => {
     const parsed = logs.map(l => JSON.parse(l) as Record<string, unknown>);
     assert.strictEqual(parsed.length, 1);
     assert.strictEqual(parsed[0]['delivery'], 'failed');
-    assert.deepStrictEqual(Object.keys(parsed[0]).sort(), ['delivery', 'event', 'level', 'rationguard_event', 'reason', 'session', 'timestamp']);
+    assert.deepStrictEqual(Object.keys(parsed[0]).sort(), ['delivery', 'event', 'flush', 'level', 'match', 'rationguard_event', 'reason', 'session', 'timestamp']);
     assert.strictEqual(parsed[0]['reason'], 'tmux_not_found');
     assert.strictEqual(parsed[0]['rationguard_event'], 1);
     assert.strictEqual(parsed[0]['level'], 'warn');
+  });
+
+  it('joins a rebuttal_delivery event to its detection and match by flush and match index (#657)', () => {
+    const emptyBin = path.join(sandbox, 'join-empty-bin');
+    fs.mkdirSync(emptyBin, { recursive: true });
+    process.env['PATH'] = emptyBin;
+    process.env['RATIONGUARD_PLUK_SEND_BIN'] = path.join(sandbox, 'no-such-pluk-send');
+    writeUserExcuses([
+      { pattern: 'zorble join first excuse', rebuttal: 'first join rebuttal', category: 'deferral', keywords: ['zorble', 'join', 'first'] },
+      { pattern: 'zorble join second excuse', rebuttal: 'second join rebuttal', category: 'deferral', keywords: ['zorble', 'join', 'second'] },
+    ]);
+    const logs: string[] = [];
+    const originalError = console.error;
+    console.error = (...args: unknown[]) => { logs.push(args.join(' ')); };
+    let watcher: Watcher;
+    let detections: WatcherDetection[];
+    try {
+      ({ watcher, detections } = makeWatcher({ rebuttal: 'send', logFormat: 'json' }));
+      const w = internals(watcher);
+      w.handleEvent(rawOutput('test-session', 'the zorble join first and second excuse'));
+      w.handleEvent(stateChange('test-session', 'working', 'idle'));
+      watcher.stop();
+    } finally {
+      console.error = originalError;
+    }
+
+    assert.strictEqual(detections.length, 1);
+    const detection = detections[0];
+    assert.strictEqual(detection.matches.length, 2);
+    assert.ok(detection.flush >= 1, 'the detection record carries the flush counter');
+    const events = logs.filter(l => l.includes('rebuttal_delivery')).map(l => JSON.parse(l) as Record<string, unknown>);
+    assert.strictEqual(events.length, 2, `expected one delivery event per failed match, got: ${logs.join(' | ')}`);
+    // The join key: each event's flush is the detection's flush, and its
+    // match is the index of the match that lost its rebuttal, so a reason can
+    // be attributed without timestamp ordering across the two streams.
+    assert.deepStrictEqual(events.map(e => e['flush']).sort(), [detection.flush, detection.flush]);
+    assert.deepStrictEqual(events.map(e => e['match']).sort(), [0, 1]);
+    for (const ev of events) {
+      const match = detection.matches[Number(ev['match'])];
+      assert.ok(match?.excuse, `event match index ${ev['match']} has no excuse`);
+      assert.strictEqual(detection.deliveries?.[Number(ev['match'])], 'failed');
+      assert.ok(detection.failedRebuttals?.includes(match.excuse.pattern), `${match.excuse.pattern} must be the failed match`);
+    }
   });
 
   for (const [stderrText, reason] of [

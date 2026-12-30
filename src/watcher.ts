@@ -38,6 +38,14 @@ export interface WatcherDetection {
   result: CheckResult;
   matches: MatchResult[];
   timestamp: string;
+  /**
+   * The watcher's flush counter for this detection (the same number the
+   * verbose `flush #N` lines and `WatcherStats.flushCount` use), carried onto
+   * the detection record so a stderr `rebuttal_delivery` event — which stamps
+   * its own timestamp at send time, up to 10 s after the detection's — can be
+   * joined to it without order-matching across the two streams (#657).
+   */
+  flush: number;
   sentRebuttals?: string[];
   failedRebuttals?: string[];
   /** Outcome per entry of `matches` (same index); only set with rebuttal 'send'. Undefined for matches without an excuse. */
@@ -171,9 +179,26 @@ export function classifyTmuxFailure(err: unknown): DeliveryFailureReason {
   return 'tmux_error';
 }
 
-/** One bounded JSON line per delivery event: enum/validated fields only, never rebuttal or session content. */
-function logDeliveryJson(session: string, delivery: 'pluk' | 'tmux' | 'failed', reason?: DeliveryFailureReason): void {
-  logEvent('rebuttal_delivery', delivery === 'failed' ? 'warn' : 'info', reason ? { session, delivery, reason } : { session, delivery });
+/**
+ * Join key between a detection record and its `rebuttal_delivery` events: the
+ * flush the detection came from and the match's index within that detection's
+ * `matches` array. Two bounded integers, no user-provided value (#657).
+ */
+export interface DeliveryJoin {
+  flush: number;
+  match: number;
+}
+
+/**
+ * One bounded JSON line per delivery event: enum/validated fields only, never
+ * rebuttal or session content. `join` carries the detection's flush counter
+ * and the match's index, so a `failed` reason can be attributed to the exact
+ * match of the exact detection instead of by timestamp ordering (#657).
+ */
+function logDeliveryJson(session: string, delivery: 'pluk' | 'tmux' | 'failed', join: DeliveryJoin, reason?: DeliveryFailureReason): void {
+  const fields: Record<string, string | number> = { session, delivery, ...join };
+  if (reason) fields['reason'] = reason;
+  logEvent('rebuttal_delivery', delivery === 'failed' ? 'warn' : 'info', fields);
 }
 
 /**
@@ -185,7 +210,7 @@ function logDeliveryJson(session: string, delivery: 'pluk' | 'tmux' | 'failed', 
  */
 type RebuttalOutcome = 'sent' | 'failed' | 'skipped';
 
-function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, json = false, quiet = false, runDir?: string): RebuttalOutcome {
+function sendRebuttal(session: string, rebuttalRaw: string, join: DeliveryJoin, verbose = false, json = false, quiet = false, runDir?: string): RebuttalOutcome {
   const rebuttal = sanitizeRebuttal(rebuttalRaw);
   if (!rebuttal) return 'skipped';
 
@@ -205,7 +230,7 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
     if (verbose) {
       console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: pluk-send succeeded`);
     }
-    if (json) logDeliveryJson(session, 'pluk');
+    if (json) logDeliveryJson(session, 'pluk', join);
     return 'sent';
   } catch (err) {
     // pluk-send may have typed the text before it stalled — whether it was
@@ -213,7 +238,7 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
     // — so sending it again through tmux could submit the rebuttal twice.
     if (plukSendTimedOut(err)) {
       if (json) {
-        logDeliveryJson(session, 'failed', 'timeout');
+        logDeliveryJson(session, 'failed', join, 'timeout');
       } else {
         console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: FAILED, pluk-send timed out (no return within ${timeout}ms or pluk's own tmux limit); not retrying through tmux`);
       }
@@ -227,7 +252,7 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
     // an unrelated session that happens to share its name.
     if (hasControlSocket(session, runDir)) {
       if (json) {
-        logDeliveryJson(session, 'failed', 'control_socket');
+        logDeliveryJson(session, 'failed', join, 'control_socket');
       } else {
         console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: FAILED, pluk-send failed for a control-socket session; not falling back to tmux`);
       }
@@ -244,12 +269,12 @@ function sendRebuttal(session: string, rebuttalRaw: string, verbose = false, jso
       if (verbose) {
         console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: tmux send-keys succeeded`);
       }
-      if (json) logDeliveryJson(session, 'tmux');
+      if (json) logDeliveryJson(session, 'tmux', join);
       return 'sent';
     } catch (err2) {
       const errMsg2 = err2 instanceof Error ? err2.message : String(err2);
       if (json) {
-        logDeliveryJson(session, 'failed', classifyTmuxFailure(err2));
+        logDeliveryJson(session, 'failed', join, classifyTmuxFailure(err2));
       } else {
         console.error(`\x1b[2m[rationguard]\x1b[0m sendRebuttal: FAILED both methods: ${sanitizeForTerminal(errMsg2).slice(0, 200)}`);
       }
@@ -548,6 +573,7 @@ export class Watcher extends EventEmitter {
         result,
         matches: result.matches,
         timestamp: new Date().toISOString(),
+        flush: this.flushCount,
       };
 
       for (const match of result.matches) {
@@ -602,7 +628,7 @@ export class Watcher extends EventEmitter {
             continue;
           }
           this.log(`sending rebuttal to ${this.opts.session}: "${this.safe(match.excuse.rebuttal.slice(0, 80))}..."`);
-          const outcome = sendRebuttal(this.opts.session, match.excuse.rebuttal, this.verbose, this.opts.logFormat === 'json', this.opts.quiet, this.opts.runDir);
+          const outcome = sendRebuttal(this.opts.session, match.excuse.rebuttal, { flush: this.flushCount, match: slot }, this.verbose, this.opts.logFormat === 'json', this.opts.quiet, this.opts.runDir);
           if (outcome === 'skipped') {
             // Nothing to send is a bounded skip, never a lost delivery: no
             // attempt was made, so no rebuttal_delivery event either — the

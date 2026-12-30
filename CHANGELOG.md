@@ -6,6 +6,7 @@ All notable changes to this project are documented in this file.
 
 ### Changed
 
+- `watch --json` detection records and `rebuttal_delivery` stderr events (under `--log-format=json`) now share a join key: the detection record carries `flush` (the watcher's flush counter) and each delivery event carries that same `flush` plus `match`, the index of the match within that detection's `matches` array. A `failed` event's `reason` can now be attributed to the exact match of the exact detection without timestamp ordering across the stdout and stderr streams, which previously disagreed by up to 10 s per delivery attempt. Two bounded integers, no user-provided value (#657).
 - `watch` now renders the JSON delivery label and text footer from a per-match `deliveries` outcome stamped by the watcher send loop, instead of re-deriving the skip order in `cmdWatch` (#645).
 - `codex` is promoted from Best-effort to First-class in the ROADMAP's supported-CLI matrix, so the 1.0 CLI-coverage criterion now covers a second CLI: the real-tmux e2e job gained a codex phase asserting `attach --cli=codex --dangerous` starts the agent with codex's `--full-auto` (pluk's mapping, checked as the argv the real pane runs) and that the codex-wired watcher still detects a phrase, and the `hook` subcommand is tested against a recorded Codex `Stop` payload fixture (`src/fixtures/codex-stop.json`) whose Codex-specific fields (`model`, `permission_mode`, `turn_id`, …) are proven not to break the challenge (#626).
 

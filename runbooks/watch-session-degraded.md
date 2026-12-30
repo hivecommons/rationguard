@@ -115,14 +115,19 @@ watcher has started:
 Delivery fallbacks are also visible without `--verbose`: a failed `pluk-send`
 that falls back to tmux is always logged to stderr, and
 `--log-format=json` makes each one a bounded JSON line (`rationguard_event`,
-`event`, `level`, `session`, `delivery`, `timestamp`) that log tooling can
-count. The event is
+`event`, `level`, `session`, `delivery`, `flush`, `match`, `timestamp`) that
+log tooling can count. The event is
 `rebuttal_delivery` and `delivery` is `pluk`, `tmux` or `failed`, with
 `level` `info` for a delivered rebuttal and `warn` for a lost one (so
 `grep '"level":"warn"'` isolates the losses): a rising
 `tmux` count means `pluk-send` is failing but the fallback still delivers,
 while any `failed` means a rebuttal was lost (`grep rebuttal_delivery` in
-logs, then see "Delivery failing"). A `failed` line also carries a bounded
+logs, then see "Delivery failing"). Every line also carries the join key to
+the `--json` detection record on stdout: `flush` is the watcher's flush
+counter, the same number that detection record's `flush` field carries, and
+`match` is that match's index within the detection's `matches` array — a
+`failed` line's `reason` belongs to `matches[match]` of the detection with
+the same `flush`, no timestamp ordering needed. A `failed` line also carries a bounded
 `reason`: `tmux_not_found` (tmux is not installed or not on `PATH`),
 `session_not_found` (the tmux session or server is gone), `timeout`
 (`pluk-send` or tmux did not return within 10s, or `pluk-send` hit its own
