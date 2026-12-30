@@ -53,18 +53,22 @@ jobs:
         # (#620): cli.ts is a shard of its own because it alone runs ~265
         # measured minutes; learner keeps the store/excuse domain; the old
         # 9-file `rest` shard is split into watch and check so neither
-        # approaches the 330-minute budget. The `unmeasured` job reads the
-        # expected shard count from this run's own jobs, so it follows the
-        # matrix unchanged.
+        # approaches the 330-minute budget. The shards are a mechanical
+        # partition of the mutated tree, not module boundaries: when the
+        # watch shard outgrew the budget again (#681), diagnostics.ts moved
+        # to check, which the sizing guard in
+        # .github/tests/mutation-workflow.test.cjs re-checks in PR CI. The
+        # `unmeasured` job reads the expected shard count from this run's
+        # own jobs, so it follows the matrix unchanged.
         include:
           - shard: cli
             files: src/cli.ts
           - shard: learner
             files: src/learner.ts,src/storelock.ts,src/excuses.ts
           - shard: watch
-            files: src/watcher.ts,src/sanitize.ts,src/diagnostics.ts
+            files: src/watcher.ts,src/sanitize.ts
           - shard: check
-            files: src/checker.ts,src/defaults.ts,src/flags.ts,src/stopwords.ts,src/types.ts,src/index.ts
+            files: src/checker.ts,src/defaults.ts,src/flags.ts,src/stopwords.ts,src/types.ts,src/index.ts,src/diagnostics.ts
     env:
       INCREMENTAL_FILE: reports/stryker-incremental/${{ matrix.shard }}.json
     steps:
