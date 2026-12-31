@@ -89,6 +89,7 @@ const ALLOWLIST = {
       mutation: { contents: 'read' },
       comment: { contents: 'read', 'pull-requests': 'write' },
       unmeasured: { actions: 'read' },
+      notify: { issues: 'write' },
     },
   },
   'pr-verifier.yml': {

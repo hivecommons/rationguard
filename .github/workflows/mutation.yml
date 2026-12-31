@@ -199,8 +199,11 @@ jobs:
     timeout-minutes: 5
     permissions:
       actions: read
+    outputs:
+      reason: ${{ steps.reports.outputs.reason }}
     steps:
       - name: Fail when a shard produced no report
+        id: reports
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -211,10 +214,43 @@ jobs:
           expected="$(printf '%s\n' "$jobs" | grep -c '^mutation (' || true)"
           measured="$(printf '%s\n' "$artifacts" | grep -c '^mutation-report-' || true)"
           if [ "$expected" -eq 0 ] || [ "$measured" -lt "$expected" ]; then
-            echo "::error title=Mutation (advisory)::only $measured of $expected shards produced a report"
+            reason="only $measured of $expected shards produced a report"
+            echo "reason=$reason" >> "$GITHUB_OUTPUT"
+            echo "::error title=Mutation (advisory)::$reason"
             exit 1
           fi
           echo "All $expected shards produced a report; mutation scores stay advisory."
+
+  # Keep a single open tracking issue. Each subsequent failure adds a
+  # comment with its own run link so subscribers hear about it.
+  notify:
+    name: Report nightly mutation failure
+    needs: unmeasured
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.unmeasured.result == 'failure' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or update the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FAILURE_REASON: ${{ needs.unmeasured.outputs.reason }}
+        run: |
+          set -euo pipefail
+          title="Nightly mutation report failed"
+          issue="$(gh api --paginate "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" |
+            jq -sr --arg title "$title" '[.[][] | select(
+              .title == $title and .user.login == "github-actions[bot]" and (.pull_request | not)
+            ) | .number][0] // empty')"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          body="$(printf 'Mutation report check failed: %s.\n\n[View workflow run](%s)' \
+            "${FAILURE_REASON:-see the report-check logs for details}" "$run_url")"
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body"
+          fi
 
   # Whole-tree score record (#625). Every shard report and per-shard summary
   # covers only the files that shard mutated, so no existing output names the
