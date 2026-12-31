@@ -40,8 +40,9 @@
 //      number the 1.0 criterion floors against exists per nightly run.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync, readdirSync } = require('node:fs');
+const { readFileSync, readdirSync, mkdtempSync, rmSync } = require('node:fs');
 const { join, dirname, relative, sep } = require('node:path');
+const { tmpdir } = require('node:os');
 const { spawnSync } = require('node:child_process');
 
 const ROOT = join(__dirname, '../..');
@@ -252,7 +253,7 @@ test('nightly Stryker step passes --force and the pull-request step does not', (
 
 // --- 8. a shard without a report turns the run red ---------------------------
 
-test('unmeasured job fails a non-pull-request run when a shard has no report', () => {
+test('unmeasured job fails a non-pull-request run when a shard has no report', t => {
   const start = WORKFLOW.indexOf('\n  unmeasured:\n');
   assert.ok(start >= 0, 'mutation.yml must define an `unmeasured` job');
   const rest = WORKFLOW.slice(start + '\n  unmeasured:\n'.length);
@@ -264,6 +265,9 @@ test('unmeasured job fails a non-pull-request run when a shard has no report', (
 
   const script = job.slice(job.indexOf('        run: |\n') + '        run: |\n'.length)
     .split('\n').map(l => l.slice(10)).join('\n');
+  const tmp = mkdtempSync(join(tmpdir(), 'mutation-gate-'));
+  t.after(() => rmSync(tmp, { recursive: true, force: true }));
+  const output = join(tmp, 'output');
   const run = (jobs, artifacts) => spawnSync('bash', ['-c', `gh() {
   case "$3" in
     */jobs) printf '%s\\n' "$JOBS" ;;
@@ -273,7 +277,7 @@ test('unmeasured job fails a non-pull-request run when a shard has no report', (
 }
 ${script}`], {
     encoding: 'utf8',
-    env: { ...process.env, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: '1', JOBS: jobs.join('\n'), ARTIFACTS: artifacts.join('\n') },
+    env: { ...process.env, GITHUB_REPOSITORY: 'o/r', GITHUB_RUN_ID: '1', GITHUB_OUTPUT: output, JOBS: jobs.join('\n'), ARTIFACTS: artifacts.join('\n') },
   });
 
   const names = shards(HEAD).map(s => s.shard);
@@ -286,10 +290,57 @@ ${script}`], {
 
   const partial = run(jobs, [...reports.slice(1), ...summaries]);
   assert.equal(partial.status, 1, partial.stdout + partial.stderr);
-  assert.match(partial.stdout, new RegExp(`only ${names.length - 1} of ${names.length} shards`));
+  assert.match(readFileSync(output, 'utf8'), new RegExp(`^reason=only ${names.length - 1} of ${names.length} shards produced a report$`, 'm'));
 
   assert.equal(run(jobs, []).status, 1, 'no report at all must fail');
   assert.equal(run(['comment'], []).status, 1, 'no shard jobs found must not pass');
+});
+
+// --- 9. report-check failures reach the tracking issue -----------------------
+
+test('notifier opens one tracking issue and comments on it on later failures', () => {
+  const job = WORKFLOW.split('\n  notify:\n')[1]?.split(/\n {2}\S/)[0];
+  assert.ok(job, 'mutation.yml must define a failure notifier');
+  assert.match(job, /^ {4}needs: unmeasured$/m);
+  assert.match(scalar(job, 'if'), /!cancelled\(\) && github\.event_name != 'pull_request' && needs\.unmeasured\.result == 'failure'/);
+  assert.match(scalar(job, 'FAILURE_REASON'), /needs\.unmeasured\.outputs\.reason/);
+  const script = job.split('        run: |\n')[1]
+    .split('\n').map(l => l.slice(10)).join('\n');
+  const run = (issues, reason) => spawnSync('bash', ['-c', `gh() {
+  if [ "$1" = api ]; then
+    printf '%s\\n' "$ISSUES"
+  else
+    printf '%s\\n' "$@"
+  fi
+}
+${script}`], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      GITHUB_REPOSITORY: 'o/r',
+      GITHUB_SERVER_URL: 'https://github.com',
+      GITHUB_RUN_ID: '123',
+      GITHUB_RUN_ATTEMPT: '2',
+      ISSUES: issues.map(page => JSON.stringify(page)).join('\n'),
+      FAILURE_REASON: reason,
+    },
+  });
+  const title = 'Nightly mutation report failed';
+  const bot = { login: 'github-actions[bot]' };
+  const unrelated = [
+    { title, number: 10, user: { login: 'maintainer' } },
+    { title, number: 11, user: bot, pull_request: {} },
+  ];
+  const created = run([unrelated], 'only 3 of 4 shards produced a report');
+  assert.equal(created.status, 0, created.stderr);
+  assert.match(created.stdout, /^issue\ncreate\n/);
+  assert.match(created.stdout, /only 3 of 4 shards produced a report/);
+  assert.match(created.stdout, /https:\/\/github\.com\/o\/r\/actions\/runs\/123\/attempts\/2/);
+
+  const commented = run([unrelated, [{ title, number: 12, user: bot }]], '');
+  assert.equal(commented.status, 0, commented.stderr);
+  assert.match(commented.stdout, /^issue\ncomment\n12\n/);
+  assert.match(commented.stdout, /see the report-check logs for details/);
 });
 
 // --- 10. a complete nightly records a whole-tree score -----------------------
