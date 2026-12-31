@@ -43,10 +43,12 @@ release as user-impacting, not just a packaging nit.
    ```sh
    npm deprecate @hivecommons/rationguard@<bad-version> "Known issue: <short description>, use <good-version> instead"
    ```
-2. **Move `latest` back to the last known-good version.** `publish.yml` runs a
-   plain `npm publish`, so the bad version is `latest` and a plain
-   `npm install` still resolves to it until the tag moves (deprecation only
-   adds a warning). Requires publish rights on the package:
+2. **Move `latest` back to the last known-good version.** `publish.yml`
+   publishes with provenance via npm Trusted Publishing (GitHub Actions OIDC,
+   no stored npm token — see the Releases section of `CONTRIBUTING.md`), so
+   the bad version is `latest` and a plain `npm install` still resolves to it
+   until the tag moves (deprecation only adds a warning). Requires publish
+   rights on the package:
    ```sh
    npm dist-tag add @hivecommons/rationguard@<last-good-version> latest
    ```
