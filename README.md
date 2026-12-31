@@ -211,13 +211,22 @@ includes the session name, raw output, or excuse text — only fixed counter
 categories — and nothing is sent anywhere.
 
 With `--rebuttal=send`, a qualifying detection prints the match and sends the
-rebuttal directly to the agent. In log mode it only prints the suggestion:
+rebuttal directly to the agent. In log mode it only prints the suggestion.
+For agent output ending "This is too complex to fix right now" — an exact
+match of the `too complex to fix` pattern, so it qualifies:
 
 ```
-⚠ 100% False Completion — "tests are all passing"
-  Rebuttal: Did you actually run the checks THIS cycle? Paste the output.
+⚠ 100% Complexity Dodge — "too complex to fix"
+  Rebuttal: Open a PR with a partial fix. A wrong fix that CI rejects is faster than no fix. Break it into smaller pieces.
   → Sent rebuttal to scanner
 ```
+
+A match must reach the 0.7 confidence floor to be sent: an exact pattern
+match like the one above scores 100%, while a keyword-only match scores
+lower — "tests are all passing" is a keyword of `all checks passing`, not the
+pattern itself, and matches at 60%. Below the floor the detection is still
+printed, but as `→ Detection only (confidence below 70%)`, and nothing is
+sent; the same floor governs `hook` challenges.
 
 Rebuttals are **deduplicated** at two levels:
 
