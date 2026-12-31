@@ -93,6 +93,26 @@ test('the rollback runbook restarts watchers still running the bad release', () 
   assert.match(contain, /Restart every running watcher/);
 });
 
+// The rollback runbook is the one page an operator reads mid-incident, so its
+// picture of the release mechanism must match what publish.yml actually runs:
+// it once claimed a plain `npm publish` while the workflow (and CONTRIBUTING)
+// publish with provenance via npm Trusted Publishing, and the wrong model is
+// exactly what someone reasoning about a re-publish under Trusted Publishing
+// needs to not have (#693).
+test('the rollback runbook describes the publish the workflow actually runs', () => {
+  const publishWorkflow = read('.github/workflows/publish.yml');
+  assert.match(
+    publishWorkflow,
+    /npm publish --provenance/,
+    'publish.yml no longer runs a provenance publish; update runbooks/release-rollback.md and CONTRIBUTING.md to match'
+  );
+  const text = read('runbooks/release-rollback.md');
+  const contain = text.slice(text.indexOf('## Contain'), text.indexOf('## Fix forward'));
+  assert.match(contain, /Trusted Publishing/);
+  assert.match(contain, /provenance/);
+  assert.doesNotMatch(contain, /plain `npm publish`/);
+});
+
 test('the watch runbook gives a lost-rebuttal check that works on releases without event levels', () => {
   const text = read(WATCH_RUNBOOK);
   const skew = text.slice(text.indexOf('## Check the installed version first'), text.indexOf('## Detect'));
