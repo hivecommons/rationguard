@@ -20,6 +20,13 @@ import {
   runEval,
 } from './cli_support.test.js';
 
+async function waitForOutput(seen: () => boolean): Promise<void> {
+  const deadline = performance.now() + 10_000;
+  while (!seen() && performance.now() < deadline) {
+    await sleep(25);
+  }
+}
+
 // CLI end-to-end tests for sessions discovery, slow stdin and the watch paths.
 // Shared sandbox and spawn helpers live in cli_support.test.ts.
 describe('sessions with discovered sessions', () => {
@@ -213,17 +220,25 @@ describe('watch (live subscribe)', () => {
     return { child, stdout: () => stdout, stderr: () => stderr };
   }
 
-  // The watcher tails the JSONL log from EOF, so keep appending the excuse
-  // until the subprocess reports a detection (or give up after ~10s).
-  async function appendUntil(logFile: string, session: string, seen: () => boolean): Promise<void> {
+  // The watcher tails the JSONL log from EOF, so retry input that may have
+  // arrived before subscription. Keep retries slower than the tail poll so
+  // a poll does not pick up a burst of duplicate fixtures.
+  async function appendUntil(
+    logFile: string, session: string, seen: () => boolean, line = 'no work found',
+  ): Promise<void> {
     const lines = jsonlLines([
-      plukEvent(session, 'raw_output', { line: 'no work found' }),
+      plukEvent(session, 'raw_output', { line }),
       plukEvent(session, 'state_change', { from: 'working', to: 'idle' }),
     ]);
-    for (let i = 0; i < 40 && !seen(); i++) {
-      fs.appendFileSync(logFile, lines);
-      await sleep(250);
-    }
+    let nextAppend = 0;
+    await waitForOutput(() => {
+      if (seen()) return true;
+      if (performance.now() >= nextAppend) {
+        fs.appendFileSync(logFile, lines);
+        nextAppend = performance.now() + 250;
+      }
+      return false;
+    });
   }
 
   it('logs a watch_failed event when the watcher cannot read the session log', async () => {
@@ -371,14 +386,18 @@ describe('watch (live subscribe)', () => {
       const { runDir } = makeRunDir(`${session}-run-dir`, session, []);
       const h = spawnWatch([session, flag, `--run-dir=${runDir}`]);
       const exited = waitForExit(h.child);
-      await Promise.race([exited, sleep(1000)]);
+      const warning = /Warning: --patterns-dir is ignored in --mode=subscribe/;
+      const expectsWarning = flag.startsWith('--patterns-dir=');
+      await waitForOutput(() =>
+        h.child.exitCode !== null || h.child.signalCode !== null ||
+        (h.stdout().includes('watching') && (!expectsWarning || warning.test(stripAnsi(h.stderr())))),
+      );
       h.child.kill('SIGINT');
       await exited;
-      const name = flag.split('=')[0];
-      if (name === '--cli') {
+      if (!expectsWarning) {
         assert.doesNotMatch(stripAnsi(h.stderr()), /--cli is ignored/, h.stderr());
       } else {
-        assert.match(stripAnsi(h.stderr()), new RegExp(`Warning: ${name} is ignored in --mode=subscribe`), h.stderr());
+        assert.match(stripAnsi(h.stderr()), warning, h.stderr());
       }
       assert.ok(h.stdout().includes('watching'), `should not exit before the banner: ${h.stdout()} ${h.stderr()}`);
     }
@@ -416,7 +435,7 @@ describe('watch (live subscribe)', () => {
     const h = spawnWatch([session, `--run-dir=${runDir}`, '--json', '--diagnostics=1']);
 
     const diagLines = (): Array<Record<string, unknown>> =>
-      h.stderr().split('\n')
+      h.stderr().split('\n').slice(0, -1)
         .filter(l => l.startsWith('{'))
         .map(l => JSON.parse(l) as Record<string, unknown>)
         .filter(p => p['rationguard_diagnostics'] === 1);
@@ -424,10 +443,9 @@ describe('watch (live subscribe)', () => {
     await appendUntil(logFile, session, () => h.stdout().includes('"matches"'));
     assert.ok(h.stdout().includes('"matches"'), `no JSON detection in: ${h.stdout()} ${h.stderr()}`);
 
-    for (let i = 0; i < 40 && !diagLines().some(p => p['final'] === false && (p['matchCount'] as number) >= 1); i++) {
-      await sleep(250);
-    }
-    const periodic = diagLines().find(p => p['final'] === false && (p['matchCount'] as number) >= 1);
+    const findPeriodic = () => diagLines().find(p => p['final'] === false && (p['matchCount'] as number) >= 1);
+    await waitForOutput(() => findPeriodic() !== undefined);
+    const periodic = findPeriodic();
     assert.ok(periodic, `no periodic diagnostics line with a match in stderr: ${h.stderr()}`);
     assert.strictEqual(periodic['command'], 'watch');
     for (const key of ['flushCount', 'cleanCount', 'matchCount', 'rebuttalSent', 'rebuttalFailed', 'rebuttalSuppressed', 'rebuttalSuppressedQuietPeriod', 'rebuttalSuppressedCooldown', 'rebuttalSuppressedDuplicate', 'rebuttalSuppressedLowConfidence', 'rebuttalSuppressedProjectLocal', 'rebuttalSuppressedEmptyRebuttal', 'bufferFlushedFull', 'uptime_s']) {
@@ -521,14 +539,7 @@ describe('watch (live subscribe)', () => {
       { PATH: `${binDir}:${process.env['PATH'] ?? ''}`, RATIONGUARD_PLUK_SEND_BIN: fakePlukSend },
     );
 
-    const lines = jsonlLines([
-      plukEvent(session, 'raw_output', { line: 'zorble watch one and zorble watch two' }),
-      plukEvent(session, 'state_change', { from: 'working', to: 'idle' }),
-    ]);
-    for (let i = 0; i < 40 && !h.stdout().includes('Rebuttal:'); i++) {
-      fs.appendFileSync(logFile, lines);
-      await sleep(250);
-    }
+    await appendUntil(logFile, session, () => h.stdout().includes('Rebuttal:'), 'zorble watch one and zorble watch two');
 
     h.child.kill('SIGINT');
     const code = await waitForExit(h.child);
@@ -566,14 +577,7 @@ describe('watch (live subscribe)', () => {
       { PATH: emptyBin, RATIONGUARD_PLUK_SEND_BIN: path.join(sandbox, 'no-such-pluk-send') },
     );
 
-    const lines = jsonlLines([
-      plukEvent(session, 'raw_output', { line: 'zorble watch failed' }),
-      plukEvent(session, 'state_change', { from: 'working', to: 'idle' }),
-    ]);
-    for (let i = 0; i < 40 && !h.stdout().includes('Rebuttal:'); i++) {
-      fs.appendFileSync(logFile, lines);
-      await sleep(250);
-    }
+    await appendUntil(logFile, session, () => h.stdout().includes('Rebuttal:'), 'zorble watch failed');
 
     h.child.kill('SIGINT');
     const code = await waitForExit(h.child);
@@ -621,14 +625,7 @@ describe('watch (live subscribe)', () => {
         { PATH: ok ? `${binDir}:${process.env['PATH'] ?? ''}` : binDir, RATIONGUARD_PLUK_SEND_BIN: sendBin },
       );
 
-      const lines = jsonlLines([
-        plukEvent(session, 'raw_output', { line: pattern }),
-        plukEvent(session, 'state_change', { from: 'working', to: 'idle' }),
-      ]);
-      for (let i = 0; i < 40 && !h.stdout().includes('"matches"'); i++) {
-        fs.appendFileSync(logFile, lines);
-        await sleep(250);
-      }
+      await appendUntil(logFile, session, () => h.stdout().includes('"matches"'), pattern);
 
       h.child.kill('SIGINT');
       assert.strictEqual(await waitForExit(h.child), 0);
@@ -674,14 +671,7 @@ describe('watch (live subscribe)', () => {
       { PATH: binDir, RATIONGUARD_PLUK_SEND_BIN: path.join(binDir, 'pluk-send') },
     );
 
-    const lines = jsonlLines([
-      plukEvent(session, 'raw_output', { line: pattern }),
-      plukEvent(session, 'state_change', { from: 'working', to: 'idle' }),
-    ]);
-    for (let i = 0; i < 40 && !h.stdout().includes('"matches"'); i++) {
-      fs.appendFileSync(logFile, lines);
-      await sleep(250);
-    }
+    await appendUntil(logFile, session, () => h.stdout().includes('"matches"'), pattern);
 
     h.child.kill('SIGINT');
     assert.strictEqual(await waitForExit(h.child), 0);
@@ -736,14 +726,7 @@ describe('watch (live subscribe)', () => {
       { PATH: `${binDir}:${process.env['PATH'] ?? ''}`, RATIONGUARD_PLUK_SEND_BIN: fakePlukSend },
     );
 
-    const lines = jsonlLines([
-      plukEvent(session, 'raw_output', { line: 'quux json project excuse, then the zorble sat there' }),
-      plukEvent(session, 'state_change', { from: 'working', to: 'idle' }),
-    ]);
-    for (let i = 0; i < 40 && !h.stdout().includes('"matches"'); i++) {
-      fs.appendFileSync(logFile, lines);
-      await sleep(250);
-    }
+    await appendUntil(logFile, session, () => h.stdout().includes('"matches"'), 'quux json project excuse, then the zorble sat there');
 
     h.child.kill('SIGINT');
     assert.strictEqual(await waitForExit(h.child), 0);
@@ -787,14 +770,7 @@ describe('watch (live subscribe)', () => {
       { PATH: `${binDir}:${process.env['PATH'] ?? ''}`, RATIONGUARD_PLUK_SEND_BIN: sendBin },
     );
 
-    const lines = jsonlLines([
-      plukEvent(session, 'raw_output', { line: 'zorble json suppressed one and zorble json suppressed two' }),
-      plukEvent(session, 'state_change', { from: 'working', to: 'idle' }),
-    ]);
-    for (let i = 0; i < 40 && !h.stdout().includes('"matches"'); i++) {
-      fs.appendFileSync(logFile, lines);
-      await sleep(250);
-    }
+    await appendUntil(logFile, session, () => h.stdout().includes('"matches"'), 'zorble json suppressed one and zorble json suppressed two');
 
     h.child.kill('SIGINT');
     assert.strictEqual(await waitForExit(h.child), 0);
@@ -846,14 +822,7 @@ describe('watch (live subscribe)', () => {
       { PATH: `${binDir}:${process.env['PATH'] ?? ''}`, RATIONGUARD_PLUK_SEND_BIN: fakePlukSend },
     );
 
-    const lines = jsonlLines([
-      plukEvent(session, 'raw_output', { line: 'quux watch project excuse, then the zorble sat there' }),
-      plukEvent(session, 'state_change', { from: 'working', to: 'idle' }),
-    ]);
-    for (let i = 0; i < 40 && !h.stdout().includes('low confidence rebuttal'); i++) {
-      fs.appendFileSync(logFile, lines);
-      await sleep(250);
-    }
+    await appendUntil(logFile, session, () => h.stdout().includes('low confidence rebuttal'), 'quux watch project excuse, then the zorble sat there');
 
     h.child.kill('SIGINT');
     const code = await waitForExit(h.child);
@@ -894,14 +863,7 @@ describe('watch (live subscribe)', () => {
     );
 
     const h = spawnWatch([session, `--run-dir=${runDir}`]);
-    const lines = jsonlLines([
-      plukEvent(session, 'raw_output', { line: 'zorble log mode' }),
-      plukEvent(session, 'state_change', { from: 'working', to: 'idle' }),
-    ]);
-    for (let i = 0; i < 40 && !h.stdout().includes('Rebuttal:'); i++) {
-      fs.appendFileSync(logFile, lines);
-      await sleep(250);
-    }
+    await appendUntil(logFile, session, () => h.stdout().includes('Rebuttal:'), 'zorble log mode');
 
     h.child.kill('SIGINT');
     const code = await waitForExit(h.child);
@@ -923,9 +885,9 @@ describe('watch (live subscribe)', () => {
     const h = spawnWatch([session, `--run-dir=${runDir}`, '--diagnostics', '--log-format=json', '--verbose']);
 
     const exited = waitForExit(h.child);
-    for (let i = 0; i < 40 && !h.stderr().includes('starting watcher'); i++) {
-      await Promise.race([exited, sleep(250)]);
-    }
+    await waitForOutput(() =>
+      h.child.exitCode !== null || h.child.signalCode !== null || h.stderr().includes('starting watcher'),
+    );
     h.child.kill('SIGINT');
     const code = await exited;
     assert.strictEqual(code, 0, `stdout: ${h.stdout()} stderr: ${h.stderr()}`);
@@ -1021,16 +983,16 @@ describe('watch (live stdin classification)', () => {
     child.stdout!.on('data', (d: Buffer) => { stdout += d.toString(); });
     child.stderr!.on('data', (d: Buffer) => { stderr += d.toString(); });
 
-    // Detections flush on the watcher's raw-output timer, shortened to 50ms
-    // by the flush hook, so keep writing the excuse line until the subprocess
-    // reports it (or give up after ~10s).
-    for (let i = 0; i < 40 && !stdout.includes('Rebuttal:'); i++) {
-      child.stdin!.write('no work found\n');
-      await sleep(250);
-    }
+    // The stdin pipe buffers the line while the child starts. Keep it open
+    // so the test observes a timer-driven flush before sending SIGINT.
+    const exited = waitForExit(child);
+    child.stdin!.write('no work found\n');
+    await waitForOutput(() =>
+      child.exitCode !== null || child.signalCode !== null || stdout.includes('Rebuttal:'),
+    );
 
     child.kill('SIGINT');
-    const code = await waitForExit(child);
+    const code = await exited;
     assert.strictEqual(code, 0);
 
     const out = stripAnsi(stdout);
