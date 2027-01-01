@@ -50,8 +50,16 @@ jobs:
       - name: Build
         run: npm run build
 
+      # The Node 24 Linux leg enforces the coverage gate below, which runs the
+      # identical `node --test dist/*.test.js` suite with coverage flags and
+      # thresholds, subsuming `npm test`. Keep these two conditions paired.
       - name: Test
+        if: !(matrix.node-version == 24 && runner.os == 'Linux')
         run: npm test
+
+      - name: Coverage gate
+        if: matrix.node-version == 24 && runner.os == 'Linux'
+        run: npm run test:coverage
 
       - name: Workflow regression tests
         run: npm run test:workflows
@@ -62,10 +70,6 @@ jobs:
             echo "::error::npm tarball contains compiled test files; check the files field in package.json"
             exit 1
           fi
-
-      - name: Coverage gate
-        if: matrix.node-version == 24 && runner.os == 'Linux'
-        run: npm run test:coverage
 
       - name: CLI smoke test
         run: |
