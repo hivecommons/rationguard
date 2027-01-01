@@ -118,6 +118,9 @@ rationguard attach my-agent --cli=claude --no-raw
   [Prerequisites](#prerequisites); defaults to `claude` when omitted.
 - `--command=<path>` — override the CLI executable/command to launch, bypassing
   the default resolved from `--cli`.
+- `--run-dir=<path>` — use a custom pluk run directory for the session logs.
+  This flag takes precedence over `PLUK_RUN_DIR` and the default described
+  below.
 - `--no-raw` — don't include raw terminal bytes in the pluk event log (omits
   `--include-raw` from the internal `pluk watch` invocation). rationguard
   matches only that raw output, so with `--no-raw` the attached watcher detects
@@ -169,7 +172,7 @@ rationguard sessions --json
 rationguard watch scanner --rebuttal=send
 ```
 
-`sessions` and `watch` look for pluk logs in pluk's default run directory
+`attach`, `sessions`, and `watch` use pluk's default run directory for logs
 (`$XDG_RUNTIME_DIR/pluk`, else `<tmpdir>/pluk-<uid>`). Point them
 elsewhere with `--run-dir=/path/to/pluk/run` or by setting the `PLUK_RUN_DIR`
 environment variable (the flag takes precedence if both are set). Add
@@ -545,7 +548,7 @@ const fullBlock = generatePromptBlock({ excuses: getAllExcuses() });
 | `rationguard hook` | Post-response `Stop`/`AfterAgent` hook: challenge a finished agent response (rebuttal on stderr, exit 2) |
 | `rationguard prompt` | Generate defense table for system prompts |
 | `rationguard prompt --format=markdown\|yaml` | Generate defense table as markdown (default) or yaml |
-| `rationguard sessions --run-dir=<path>` / `watch --run-dir=<path>` | Point at pluk logs elsewhere (or set `PLUK_RUN_DIR`) |
+| `rationguard attach <session> --run-dir=<path>` / `sessions --run-dir=<path>` / `watch <session> --run-dir=<path>` | Use a custom pluk run directory (or set `PLUK_RUN_DIR`) |
 | `rationguard attach <session> --no-open --verbose` | Skip opening a terminal window and print debug output |
 | `rationguard add "excuse" --category=...` | Record an excuse sighting |
 | `rationguard list` | Show all known excuses |
