@@ -92,6 +92,9 @@ const ALLOWLIST = {
       notify: { issues: 'write' },
     },
   },
+  'osv-lockfile-scan.yml': {
+    workflow: { contents: 'read' },
+  },
   'pr-verifier.yml': {
     workflow: { checks: 'write', contents: 'read', packages: 'read', 'pull-requests': 'read' },
   },
