@@ -52,9 +52,12 @@ jobs:
 
       # The Node 24 Linux leg enforces the coverage gate below, which runs the
       # identical `node --test dist/*.test.js` suite with coverage flags and
-      # thresholds, subsuming `npm test`. Keep these two conditions paired.
+      # thresholds, subsuming `npm test`. Keep these two conditions paired,
+      # and keep this one a De Morgan negation of the one below: GitHub's
+      # expression parser rejects `!` directly before `(` (#711), which fails
+      # the whole workflow's validation before any job is created.
       - name: Test
-        if: !(matrix.node-version == 24 && runner.os == 'Linux')
+        if: matrix.node-version != 24 || runner.os != 'Linux'
         run: npm test
 
       - name: Coverage gate

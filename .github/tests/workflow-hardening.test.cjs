@@ -20,6 +20,11 @@
 //      that parses to zero jobs is itself a failure.
 //   4. The workflow directory contributes at least one `uses:` line, so the
 //      gate cannot pass vacuously on a tree it did not read.
+//   5. No expression GitHub evaluates uses `!` directly before `(`: the
+//      expression parser rejects that juxtaposition, the workflow fails
+//      validation before any job is created, and every check it defines goes
+//      silently missing. This suite only runs once CI itself runs, so nothing
+//      else can catch a workflow file that creates zero jobs (#711).
 // `persist-credentials: false` on checkouts is deliberately not asserted:
 // the release workflows may need the token, and no checkout sets it today.
 const { test } = require('node:test');
@@ -87,6 +92,29 @@ function hasTopLevelPermissions(yaml) {
   return yaml.split('\n').some(l => /^permissions:\s*(\S.*)?$/.test(l));
 }
 
+// Every expression GitHub evaluates, as { line, text }: each `${{ ... }}`
+// block (they may span lines) and each `if:` value — the one key whose value
+// is an expression that needs no `${{ }}` wrapper. A `run:` script line can
+// start with neither, so bash `!(extglob)` patterns there are not read.
+const EXPR_BLOCK = /\$\{\{([\s\S]*?)\}\}/g;
+const IF_KEY = /^\s*(?:-\s+)?["']?if["']?\s*:\s*(.*)$/;
+function workflowExpressions(yaml) {
+  const out = [];
+  for (const m of yaml.matchAll(EXPR_BLOCK)) {
+    out.push({ line: yaml.slice(0, m.index).split('\n').length, text: m[1] });
+  }
+  yaml.split('\n').forEach((l, i) => {
+    const m = IF_KEY.exec(l);
+    if (!m) return;
+    let value = m[1];
+    const hash = value.indexOf(' #');
+    if (hash >= 0) value = value.slice(0, hash); // trailing YAML comment
+    if (value.includes('${{')) return; // already read as a block above
+    out.push({ line: i + 1, text: value });
+  });
+  return out;
+}
+
 // --- rules -------------------------------------------------------------------
 
 function pinProblems(yaml) {
@@ -132,8 +160,20 @@ function jobsProblems(yaml) {
   return [];
 }
 
+// GitHub's expression grammar has no `!(` production: `!` must be followed by
+// an operand and `(` by an operator, so the juxtaposition fails to parse and
+// the whole workflow fails validation before creating any job. `! (...)` and
+// `(! ...)` parse, which is why only the juxtaposition is flagged.
+function expressionProblems(yaml) {
+  const problems = [];
+  for (const { line, text } of workflowExpressions(yaml)) {
+    if (text.includes('!(')) problems.push(`line ${line}: expression uses "!(" — GitHub's expression parser rejects it, the workflow fails validation and creates no jobs; negate with != / || instead`);
+  }
+  return problems;
+}
+
 function workflowProblems(yaml) {
-  return [...pinProblems(yaml), ...permissionProblems(yaml), ...jobsProblems(yaml), ...timeoutProblems(yaml)];
+  return [...pinProblems(yaml), ...permissionProblems(yaml), ...jobsProblems(yaml), ...timeoutProblems(yaml), ...expressionProblems(yaml)];
 }
 
 // --- fixture self-tests -------------------------------------------------------
@@ -228,6 +268,29 @@ test('fixture: flow-mapped and quoted-key uses: steps, and a commented jobs: hea
   assert.equal(workflowJobs(commented).length, 2);
 });
 
+test('fixture: "!(" in a bare if: value and inside a ${{ }} block are reported', () => {
+  const bad = GOOD
+    .replace('    timeout-minutes: 5\n', "    timeout-minutes: 5\n    if: !(matrix.node-version == 24 && runner.os == 'Linux')\n")
+    .replace('      - uses: ./.github/actions/local\n', "      - uses: ./.github/actions/local\n      - run: echo ${{ !(github.event_name == 'push') }}\n");
+  const p = expressionProblems(bad).join('\n');
+  assert.match(p, /line 9: expression uses "!\("/);
+  assert.match(p, /line 13: expression uses "!\(/);
+});
+
+test('fixture: the De Morgan negation and the spaced ! ( / (! spellings pass', () => {
+  const ok = GOOD
+    .replace('    timeout-minutes: 5\n', "    timeout-minutes: 5\n    if: matrix.node-version != 24 || runner.os != 'Linux'\n")
+    .replace('      - uses: ./.github/actions/local\n', "      - uses: ./.github/actions/local\n      - run: echo ${{ ! (github.event_name == 'push') && (! matrix.node-version) }}\n");
+  assert.deepEqual(workflowProblems(ok), []);
+});
+
+test('fixture: a bash !(extglob) in a run: script and a trailing YAML comment are not read as expressions', () => {
+  const sh = GOOD.replace('      - uses: ./.github/actions/local\n', "      - uses: ./.github/actions/local\n      - run: |\n          case $x in !(a|b) echo hi;; esac\n");
+  assert.deepEqual(expressionProblems(sh), []);
+  const commented = GOOD.replace('    timeout-minutes: 5\n', "    timeout-minutes: 5\n    if: matrix.node-version != 24 # not !( this\n");
+  assert.deepEqual(expressionProblems(commented), []);
+});
+
 // --- live tree ----------------------------------------------------------------
 
 const files = readdirSync(WORKFLOWS).filter(f => /\.ya?ml$/.test(f)).sort();
@@ -244,4 +307,9 @@ test('every .github/workflows/*.yml pins uses: to a commented SHA, declares perm
 test('live tree: the workflow directory contributes uses: lines, so the pin rule actually ran', () => {
   const total = files.reduce((n, f) => n + usesLines(readFileSync(join(WORKFLOWS, f), 'utf8')).length, 0);
   assert.ok(total > 0, 'no uses: lines found under .github/workflows — the pin rule would pass vacuously');
+});
+
+test('live tree: the workflow directory contributes if: lines and ${{ }} blocks, so the expression rule actually ran', () => {
+  const total = files.reduce((n, f) => n + workflowExpressions(readFileSync(join(WORKFLOWS, f), 'utf8')).length, 0);
+  assert.ok(total > 0, 'no if: lines or ${{ }} blocks found under .github/workflows — the expression rule would pass vacuously');
 });
