@@ -4,7 +4,7 @@
 // and per-shard summary carries a per-shard score only; the 1.0
 // mutation-score criterion is agreed against the whole tree (ROADMAP.md), and
 // the nightly run records that number so consecutive healthy nightlies leave
-// the record the floor (`thresholds.break`) is later set against.
+// the record the floor (`thresholds.break`, set to 88) guards.
 //
 // Advisory only, like the per-shard summary: a score value never fails
 // anything. A report that cannot be read is a wiring bug, not a verdict, and

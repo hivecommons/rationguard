@@ -38,6 +38,10 @@
 //      job runs only after `unmeasured` succeeded, downloads the reports the
 //      shard jobs uploaded and runs the npm script that combines them, so the
 //      number the 1.0 criterion floors against exists per nightly run.
+//  11. `thresholds.break` is the #625 floor: a number, not null, set a few
+//      points under the whole-tree score three consecutive healthy nightlies
+//      recorded, and the same number ROADMAP.md's 1.0 criterion names — so
+//      the gate and the bar cannot silently drift apart.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync, readdirSync, mkdtempSync, rmSync } = require('node:fs');
@@ -374,6 +378,19 @@ test('score job records the whole-tree score of a complete nightly', () => {
   const path = /^node (\S+)$/.exec(script);
   assert.ok(path, `the npm script must run the script directly: ${script}`);
   readFileSync(join(ROOT, path[1]), 'utf8');
+});
+
+// --- 11. the #625 whole-tree floor is set and documented ---------------------
+
+test('thresholds.break carries the #625 whole-tree floor ROADMAP documents', () => {
+  const floor = STRYKER.thresholds?.break;
+  assert.ok(typeof floor === 'number' && Number.isFinite(floor),
+    `thresholds.break must be a number — the #625 floor set a few points under the observed whole-tree score — not null: ${JSON.stringify(floor)}`);
+  assert.ok(floor > STRYKER.thresholds.low,
+    `thresholds.break (${floor}) must sit above thresholds.low (${STRYKER.thresholds.low}), or Stryker's score coloring contradicts the gate`);
+  const roadmap = readFileSync(join(ROOT, 'ROADMAP.md'), 'utf8');
+  assert.match(roadmap, new RegExp('`thresholds\\.break` is set to ' + floor + '\\b'),
+    `ROADMAP.md's 1.0 mutation-score criterion must name the floor value ${floor} so the bar and stryker.config.json cannot drift apart (#625)`);
 });
 
 // --- fixture self-test -------------------------------------------------------
