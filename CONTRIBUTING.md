@@ -62,8 +62,15 @@ the Node 24 matrix leg.
 
 An advisory mutation-testing report (Stryker, configured in
 `stryker.config.json`) shows which mutants the tests do not catch, which line
-coverage alone cannot. It is report-only and never blocks CI, though a nightly or
-manually dispatched run fails when a shard produced no report. Run it locally with:
+coverage alone cannot. It never blocks CI, though a nightly or manually
+dispatched run fails when a shard produced no report. The run also carries the
+1.0 mutation-score floor (#625): `thresholds.break` is set to 88, a few points
+under the whole-tree score three consecutive healthy nightlies recorded
+(91.99–92.41%), so a run whose mutation score is under 88 exits non-zero. A
+full local run mutates the whole tree at that score; the nightly's per-shard
+runs each compare their own shard score against the same floor, and a shard
+under it exits non-zero without failing the advisory nightly (its reports are
+written before the verdict). Run it locally with:
 
 ```bash
 npm run test:mutation

@@ -1,15 +1,25 @@
 # Advisory mutation-testing report (#331). Report-only: mutation score never
-# fails CI (stryker thresholds.break is null) and this is not a required check.
-# A scheduled or dispatched run in which any shard produced no report does fail,
-# via the `unmeasured` job (hivecommons/pluk#752). The tree is split into shards so every nightly shard finishes
+# fails CI — the Stryker steps are continue-on-error and this is not a required
+# check — even though `thresholds.break` now carries the #625 floor (88): a
+# Stryker run whose score is under the floor exits non-zero, and these steps
+# swallow that exit code. A scheduled or dispatched run in which any shard
+# produced no report does fail, via the `unmeasured` job (hivecommons/pluk#752).
+# The tree is split into shards so every nightly shard finishes
 # inside its budget and writes an incremental file on main that pull-request
 # runs restore (#347, #400, #620) — the nightly passes --force so that seed is
 # remeasured every night (#431). Pull requests mutate only the changed src files of
 # each shard under a 20-minute budget; shards with no changed file are skipped.
 # Ratchet: decided in #625 — the criterion stays on the 1.0 bar. Each complete
-# nightly records one whole-tree score (the `score` job) so consecutive healthy
-# nightlies establish the number `thresholds.break` is then set a few points
-# under; the score itself never fails CI.
+# nightly records one whole-tree score (the `score` job); three consecutive
+# healthy nightlies (91.99%, 92.41% and 92.20% on 2026-12-31 through
+# 2027-01-02) established the number, and `thresholds.break` is set a few
+# points under it (88). Each Stryker run compares the score of only the files
+# it mutated — a whole-tree local `npm run test:mutation` run carries the
+# whole-tree score the floor is agreed against — so a shard below the floor
+# (session measured 80.83% on 2027-01-02) exits non-zero nightly; Stryker
+# writes its reports before that verdict, so the Summary, artifacts,
+# `unmeasured` and `score` chain is unaffected and the score itself never
+# fails CI.
 #
 # Shard sizing (#620): the 12-27..12-29 nightlies measured the whole-suite
 # command runner at ~0.31-0.33 minutes per non-test src line on the 4-vCPU
