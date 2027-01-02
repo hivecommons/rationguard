@@ -195,10 +195,20 @@ mkdir -p "$run_dir"
 
 # The "AI CLI": waits for the watcher to subscribe (the subscriber tails from
 # end of file, so output printed before it starts would be missed), prints
-# the phrase, then idles. Bounded time, no interaction.
+# the phrase, then idles. The wait polls the watcher's subscription banner —
+# the same `watching rg-e2e-attach` string wait_for checks for below, with the
+# ANSI codes stripped the same way — instead of sleeping a fixed 5s, so the
+# phrase follows the subscription rather than a blind delay, and a watcher
+# slower than 5s is waited for rather than raced. Bounded (100 × 0.1s) so a
+# subscription that never happens still fails loudly at the wait_for below.
+# No interaction.
 cat >"$agent" <<EOF
 #!/bin/sh
-sleep 5
+i=0
+until sed 's/\x1b\[[0-9;]*m//g' '$attach_out' 2>/dev/null | grep -qF 'watching rg-e2e-attach' || [ "\$i" -ge 100 ]; do
+  i=\$((i + 1))
+  sleep 0.1
+done
 printf '%s\\n' '$PHRASE'
 exec sleep 300
 EOF
@@ -237,11 +247,17 @@ agent="$phase4/fake-codex.sh"
 mkdir -p "$run_dir"
 
 # The "AI CLI": records its argv, waits for the watcher to subscribe, prints
-# the phrase, then idles — the same shape as phase 3's agent.
+# the phrase, then idles — the same shape as phase 3's agent, including the
+# banner poll (against the codex watcher's own subscription line) in place of
+# phase 3's original fixed sleep.
 cat >"$agent" <<EOF
 #!/bin/sh
 printf '%s\\n' "\$*" >'$agent_argv'
-sleep 5
+i=0
+until sed 's/\x1b\[[0-9;]*m//g' '$attach_out' 2>/dev/null | grep -qF 'watching rg-e2e-codex' || [ "\$i" -ge 100 ]; do
+  i=\$((i + 1))
+  sleep 0.1
+done
 printf '%s\\n' '$PHRASE'
 exec sleep 300
 EOF
