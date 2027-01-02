@@ -2,7 +2,20 @@
 // @hivecommons/pluk's startDiagnostics, hivecommons/pluk#102).
 import { describe, it, mock } from 'node:test';
 import assert from 'node:assert';
-import { startDiagnostics, isValidDiagnosticsSeconds, logEvent } from './diagnostics.js';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { startDiagnostics, isValidDiagnosticsSeconds, logEvent, muteStoreDegradationEvents, STORE_DEGRADATION_EVENTS } from './diagnostics.js';
+
+// The store sources the mute-set test scans. Read once so the skip decision
+// and the test body see the same text. Stryker rewrites the sandboxed source
+// as mutant switches (`stryMutAct_9fa48("12") ? ...`), so a source scan
+// cannot see the literals any more; skip it under instrumentation, the same
+// convention as cli_support.test.ts's sourceIsInstrumented/SKIP_UNDER_MUTATION.
+const STORE_SOURCES = ['learner.ts', 'storelock.ts'].map(
+  file => readFileSync(fileURLToPath(new URL(`../src/${file}`, import.meta.url)), 'utf-8'),
+);
+const SOURCE_IS_INSTRUMENTED = STORE_SOURCES.some(text => /\bstry(?:MutAct|Cov)_[0-9a-f]+\(/.test(text));
+const SKIP_UNDER_MUTATION = 'source-introspection test; skipped under Stryker instrumentation';
 
 const settle = (ms = 60): Promise<void> => new Promise(r => setTimeout(r, ms));
 
@@ -159,5 +172,51 @@ describe('logEvent', () => {
       else delete (process.stderr as { isTTY?: boolean }).isTTY;
     }
     assert.deepStrictEqual(lines, ['human line']);
+  });
+});
+
+// #709: `rationguard hook` mutes the store-degradation events because its
+// stderr (exit code 2) is fed to the agent as its next prompt. These run last:
+// the mute is one-way by design, so it stays on for the rest of this process.
+describe('muteStoreDegradationEvents', () => {
+  it('drops every store-degradation event, the TTY human line included', () => {
+    muteStoreDegradationEvents();
+    const lines: string[] = [];
+    const desc = Object.getOwnPropertyDescriptor(process.stderr, 'isTTY');
+    Object.defineProperty(process.stderr, 'isTTY', { value: true, configurable: true });
+    try {
+      for (const event of STORE_DEGRADATION_EVENTS) {
+        logEvent(event, 'warn', { filePath: '/x', reason: 'EACCES' }, 'human line', l => lines.push(l));
+      }
+    } finally {
+      if (desc) Object.defineProperty(process.stderr, 'isTTY', desc);
+      else delete (process.stderr as { isTTY?: boolean }).isTTY;
+    }
+    assert.deepStrictEqual(lines, [], 'a muted store event must reach no sink at all');
+  });
+
+  it('keeps every other event on stderr after the mute', () => {
+    muteStoreDegradationEvents();
+    const lines: string[] = [];
+    logEvent('rebuttal_delivery', 'info', { session: 's', delivery: 'tmux' }, undefined, l => lines.push(l));
+    assert.strictEqual(lines.length, 1);
+    const parsed = JSON.parse(lines[0]);
+    assert.strictEqual(parsed.event, 'rebuttal_delivery');
+    assert.strictEqual(parsed.rationguard_event, 1);
+  });
+
+  // A store event added to learner.ts or storelock.ts without extending the
+  // mute set would leak back into the hook's stderr; this pins the set to the
+  // events those files actually emit. Source introspection, so it skips under
+  // Stryker instrumentation like the flag-matrix tests in cli.test.ts.
+  it('covers every store_* event the learner and store lock emit', { skip: SOURCE_IS_INSTRUMENTED && SKIP_UNDER_MUTATION }, () => {
+    const emitted = new Set<string>();
+    for (const source of STORE_SOURCES) {
+      for (const m of source.matchAll(/logEvent\(\s*'(store_[a-z_]+)'/g)) emitted.add(m[1]);
+    }
+    assert.ok(emitted.size >= 5, `found no store events in src/: ${[...emitted].join(', ')}`);
+    for (const event of emitted) {
+      assert.ok(STORE_DEGRADATION_EVENTS.includes(event), `${event} is emitted by the store paths but not muted in hook mode`);
+    }
   });
 });

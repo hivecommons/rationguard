@@ -66,6 +66,40 @@ export function startDiagnostics(
 export type EventLevel = 'info' | 'warn';
 
 /**
+ * The store-degradation events `src/learner.ts` and `src/storelock.ts` emit
+ * when the trusted store is unreadable, corrupt, dropping entries or locked
+ * (`store_read_failed`, `store_preserved`, `store_preserve_failed`,
+ * `store_entries_dropped`, `store_lock_timeout`). `rationguard hook` mutes
+ * them via `muteStoreDegradationEvents`: with exit code 2 the hook's stderr
+ * is fed to the agent as its next prompt, so a diagnostics line would put a
+ * raw JSON path-bearing record ahead of the rebuttal instead of reaching a
+ * person or log tooling. An operator surfaces them for a hook deployment by
+ * running `rationguard check --log-format=json` as the same user with the
+ * same `HOME` (runbooks/learned-excuses-store.md, #709).
+ */
+export const STORE_DEGRADATION_EVENTS: readonly string[] = [
+  'store_read_failed',
+  'store_preserved',
+  'store_preserve_failed',
+  'store_entries_dropped',
+  'store_lock_timeout',
+];
+
+const storeDegradationEvents = new Set(STORE_DEGRADATION_EVENTS);
+let storeDegradationEventsMuted = false;
+
+/**
+ * One-way, process-local mute for the store-degradation events above, set by
+ * `cmdHook` before any store load or write runs. One-way because nothing in
+ * a hook process ever wants them back on stderr: the process exits right
+ * after the challenge decision, and `sighting_record_failed` is already
+ * silent there for the same reason.
+ */
+export function muteStoreDegradationEvents(): void {
+  storeDegradationEventsMuted = true;
+}
+
+/**
  * Single structured emitter: one JSON line on stderr with a fixed `event`
  * name, a closed-set `level`, an ISO `timestamp`, and a closed set of
  * caller-supplied fields (enum values or filesystem paths, never rebuttal
@@ -81,6 +115,9 @@ export function logEvent(
   human?: string,
   write: (line: string) => void = line => console.error(line),
 ): void {
+  // Checked before the TTY human line so a muted event reaches no sink at
+  // all — a hook's stderr is the agent's next prompt either way.
+  if (storeDegradationEventsMuted && storeDegradationEvents.has(event)) return;
   if (human !== undefined && process.stderr.isTTY) {
     write(human);
     return;

@@ -823,6 +823,54 @@ describe('hook', () => {
     assert.match(lines[0], /^rationguard: false-completion — .+/);
     assert.match(lines[1], /^rationguard: complexity-dodge — .+/);
   });
+
+  // #709: with exit code 2 the hook's stderr is fed to the agent as its next
+  // prompt, so the store-degradation events the store loads and the locked
+  // sighting write emit must stay off it, exactly like sighting_record_failed.
+  // The runbook procedure — `check --log-format=json` as the same user with
+  // the same HOME — is how an operator surfaces them instead
+  // (runbooks/learned-excuses-store.md).
+  describe('with a degraded trusted store', () => {
+    const challengeOnly = (res: RunResult): void => {
+      assert.strictEqual(res.status, 2, res.stderr);
+      const lines = res.stderr.trim().split('\n');
+      assert.strictEqual(lines.length, 1, `expected only the challenge line, got: ${res.stderr}`);
+      assert.match(lines[0], /^rationguard: complexity-dodge — .+/);
+      assert.doesNotMatch(res.stderr, /rationguard_event/);
+      assert.doesNotMatch(res.stderr, /store_/);
+    };
+
+    it('challenges without a store_preserved line when the trusted custom-excuses store is corrupt', () => {
+      fs.mkdirSync(path.join(homeDir, '.rationguard'), { recursive: true });
+      fs.writeFileSync(path.join(homeDir, '.rationguard', 'custom-excuses.json'), 'not valid json {{{');
+      const res = runHook({ last_assistant_message: 'This is too complex to fix right now' });
+      challengeOnly(res);
+      // Only the event line is silenced: the corrupt file is still moved
+      // aside, so the recovery the runbook describes still happens.
+      const preserved = fs.readdirSync(path.join(homeDir, '.rationguard'))
+        .filter(f => /^custom-excuses\.json\.corrupt-/.test(f));
+      assert.strictEqual(preserved.length, 1, 'the corrupt store must still be preserved');
+    });
+
+    it('challenges without a store_read_failed line when the sightings store cannot be read', () => {
+      fs.mkdirSync(path.join(homeDir, '.rationguard'), { recursive: true });
+      // A directory where sightings.json should be a file makes every read
+      // fail with EISDIR — the same failure mode as an EACCES store, but
+      // root-proof (chmod 000 would still be readable as root).
+      fs.mkdirSync(path.join(homeDir, '.rationguard', 'sightings.json'));
+      const res = runHook({ last_assistant_message: 'This is too complex to fix right now' });
+      challengeOnly(res);
+    });
+
+    it('still emits the store events from check, the runbook surfacing procedure', () => {
+      fs.mkdirSync(path.join(homeDir, '.rationguard'), { recursive: true });
+      fs.writeFileSync(path.join(homeDir, '.rationguard', 'custom-excuses.json'), 'not valid json {{{');
+      const res = run(['check', '--log-format=json', 'This is too complex to fix right now']);
+      assert.strictEqual(res.status, 0, res.stderr);
+      const events = res.stderr.trim().split('\n').map(line => JSON.parse(line) as { event: string });
+      assert.ok(events.some(e => e.event === 'store_preserved'), res.stderr);
+    });
+  });
 });
 
 describe('prompt', () => {

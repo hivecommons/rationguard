@@ -6,7 +6,7 @@ import { getAllExcuses } from './excuses.js';
 import { CATEGORY_LABELS } from './types.js';
 import type { RationguardEvent, SightingRecordFailedEvent } from './types.js';
 import { sanitizeForTerminal, stringifyForTerminal, stripTerminalEscapes } from './sanitize.js';
-import { logEvent } from './diagnostics.js';
+import { logEvent, muteStoreDegradationEvents } from './diagnostics.js';
 import fs from 'node:fs';
 import { COMMAND_FLAGS, parseFlags, rejectUnsupportedFlags, requirePathFlag, requireBooleanFlag, requireOneOf } from './flags.js';
 import { ANSI_RED, ANSI_GREEN, ANSI_CYAN, ANSI_DIM, ANSI_BOLD, ANSI_RESET, colorConfidence, provenanceTag, cmdAdd, cmdList, cmdPrompt, cmdSightings } from './cli_records.js';
@@ -229,6 +229,13 @@ async function cmdHook(positional: string[]): Promise<void> {
     console.error(`${ANSI_RED}Error:${ANSI_RESET} hook takes no arguments; it reads the hook JSON payload from stdin.`);
     process.exit(1);
   }
+
+  // Store degradation must stay off the hook's stderr for the same reason
+  // learning failures do below: with exit code 2 every stderr line is fed to
+  // the agent as its next prompt, so a store_* diagnostics line (paths
+  // included) would land ahead of the rebuttal. Runbook contract:
+  // runbooks/learned-excuses-store.md (#709).
+  muteStoreDegradationEvents();
 
   const input = await readStdin();
   let payload: unknown;

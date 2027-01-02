@@ -84,8 +84,15 @@ empty state, which makes the loss permanent unless a copy was kept.
    emits a `store_preserve_failed` event on stderr.)
 
    `rationguard hook` never prints `sighting_record_failed`, with any flag,
-   because its stderr is the agent's next prompt. To get the reason for a
-   hook, run `check` as the same user, with the same `HOME` and in the same
+   because its stderr is the agent's next prompt. The same contract covers
+   the store-degradation events: `hook` never prints `store_read_failed`,
+   `store_preserved`, `store_preserve_failed`, `store_entries_dropped` or
+   `store_lock_timeout` either. The store is still preserved or treated as
+   empty exactly as described above — only the event line is suppressed, so
+   the rebuttal stays the only thing on the hook's stderr (which also means
+   grepping a hook deployment's output finds none of these lines). To get
+   the reason for a hook — a failed sighting write or store degradation —
+   run `check` as the same user, with the same `HOME` and in the same
    sandbox or container as the hook:
 
    ```sh
@@ -95,7 +102,9 @@ empty state, which makes the loss permanent unless a copy was kept.
    Every detection also prints a `match` event on stderr at `level` `info`
    with `category`, `confidence` and `matched` fields (`grep '"event":"match"'`
    in logs). These lines are the bulk of the output and are not a failure;
-   look for `sighting_record_failed` among them.
+   look for `sighting_record_failed` and the store-degradation events
+   (`store_read_failed`, `store_preserved`, `store_preserve_failed`,
+   `store_entries_dropped`, `store_lock_timeout`) among them.
 
    The sample text matches a built-in excuse, so `check` tries to record it
    and prints the event if that fails. If the store is writable, this adds a
